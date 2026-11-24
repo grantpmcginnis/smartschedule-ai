@@ -75,8 +75,7 @@
   var allRequestCourses = academicCompetitionCourses.concat(electiveCourses);
 
   // Class sizes live in one place so they can be changed without hunting
-  // through the placement code. Core and PE capacity is
-  // 2 teachers x 7 periods x section size.
+  // through the placement code.
   var SCHEDULE_DEFAULTS = {
     periods: [1, 2, 3, 4, 5, 6, 7],
     grades: [6, 7, 8],
@@ -84,31 +83,83 @@
     peSectionSize: 40
   };
 
-  // One person cannot teach two sections in the same period. The name typed
-  // into the page is the first teacher. A second fictional teacher shares the
-  // subject so two sections can meet at once (about 420 core seats per grade).
-  var ASSISTANT_TEACHERS = {
-    6: {
-      Math: "Mr. Hale",
-      ELA: "Mrs. Okonkwo",
-      History: "Ms. Feldman",
-      Science: "Mr. Iqbal",
-      PE: "Coach Diaz"
-    },
-    7: {
-      Math: "Mrs. Kowalski",
-      ELA: "Mr. Adeyemi",
-      History: "Ms. Cho",
-      Science: "Mrs. Vasquez",
-      PE: "Coach Brennan"
-    },
-    8: {
-      Math: "Mr. Okada",
-      ELA: "Mrs. Ibrahim",
-      History: "Ms. Porter",
-      Science: "Mr. Nilsson",
-      PE: "Coach Alvarez"
+  var SCHOOL_RULES_DEFAULTS = {
+    schoolName: "OGA",
+    academicYear: "",
+    periodCount: 7,
+    lunchAfterPeriodByGrade: { 6: 4, 7: 5, 8: 5 }
+  };
+
+  var configuredSchoolRules = null;
+
+  function getSchoolRules() {
+    var rules = configuredSchoolRules || SCHOOL_RULES_DEFAULTS;
+    return {
+      schoolName: rules.schoolName,
+      academicYear: rules.academicYear,
+      periodCount: rules.periodCount,
+      lunchAfterPeriodByGrade: Object.assign({}, rules.lunchAfterPeriodByGrade)
+    };
+  }
+
+  function getPeriodCount() {
+    return getSchoolRules().periodCount;
+  }
+
+  function getActivePeriods() {
+    var periods = [];
+    for (var period = 1; period <= getPeriodCount(); period++) periods.push(period);
+    return periods;
+  }
+
+  function normalizeSchoolRules(input) {
+    var current = getSchoolRules();
+    var schoolName = String(input && input.schoolName != null ? input.schoolName : current.schoolName).trim();
+    var academicYear = String(input && input.academicYear != null ? input.academicYear : current.academicYear).trim();
+    var periodCount = Number(input && input.periodCount != null ? input.periodCount : current.periodCount);
+    var lunch = input && input.lunchAfterPeriodByGrade;
+    if (!schoolName || schoolName.length > 100 || academicYear.length > 24) {
+      return { ok: false, error: "Enter a school name up to 100 characters and an academic year up to 24 characters." };
     }
+    if (!Number.isInteger(periodCount) || periodCount < 6 || periodCount > 8) {
+      return { ok: false, error: "Choose a school day with 6, 7, or 8 periods." };
+    }
+    if (!lunch || typeof lunch !== "object" || Array.isArray(lunch)) {
+      return { ok: false, error: "Set a lunch period for grades 6, 7, and 8." };
+    }
+    var normalized = {};
+    for (var i = 0; i < SCHEDULE_DEFAULTS.grades.length; i++) {
+      var grade = SCHEDULE_DEFAULTS.grades[i];
+      var period = Number(lunch[grade]);
+      if (!Number.isInteger(period) || period < 1 || period >= periodCount) {
+        return { ok: false, error: "Lunch must follow a period before the end of the selected school day." };
+      }
+      normalized[grade] = period;
+    }
+    return {
+      ok: true,
+      schoolRules: {
+        schoolName: schoolName,
+        academicYear: academicYear,
+        periodCount: periodCount,
+        lunchAfterPeriodByGrade: normalized
+      }
+    };
+  }
+
+  function setSchoolRules(input) {
+    var outcome = normalizeSchoolRules(input);
+    if (!outcome.ok) return outcome;
+    configuredSchoolRules = outcome.schoolRules;
+    return { ok: true, schoolRules: getSchoolRules() };
+  }
+
+  // Additional core sections are staffed internally and are not school-bank
+  // fields. The bank editor exposes only each class's primary teacher.
+  var ASSISTANT_TEACHERS = {
+    6: { Math: "Mr. Hale", ELA: "Mrs. Okonkwo", History: "Ms. Feldman", Science: "Mr. Iqbal", PE: "Coach Diaz" },
+    7: { Math: "Mrs. Kowalski", ELA: "Mr. Adeyemi", History: "Ms. Cho", Science: "Mrs. Vasquez", PE: "Coach Brennan" },
+    8: { Math: "Mr. Okada", ELA: "Mrs. Ibrahim", History: "Ms. Porter", Science: "Mr. Nilsson", PE: "Coach Alvarez" }
   };
 
   function defaultTeacherNames() {
@@ -137,14 +188,261 @@
     };
   }
 
+  function defaultCoreClassBank() {
+    var teachers = defaultTeacherNames();
+    var classes = [];
+    var grades = [6, 7, 8];
+    var subjects = ["Math", "ELA", "History", "Science", "PE"];
+    for (var g = 0; g < grades.length; g++) {
+      var grade = grades[g];
+      for (var s = 0; s < subjects.length; s++) {
+        var subject = subjects[s];
+        classes.push({
+          id: "core-" + grade + "-" + subject.toLowerCase(),
+          name: grade + " " + subject,
+          grade: grade,
+          subject: subject,
+          family: subject,
+          primaryTeacher: teachers[grade][subject],
+          periods: getActivePeriods(),
+          capacity: subject === "PE" ? SCHEDULE_DEFAULTS.peSectionSize : SCHEDULE_DEFAULTS.coreSectionSize,
+          required: true,
+          waivable: subject === "PE"
+        });
+      }
+    }
+    return classes;
+  }
+
+  function normalizePeriods(input) {
+    if (!Array.isArray(input)) return [];
+    return input.map(Number).filter(function (period, index, all) {
+      return Number.isInteger(period) && period >= 1 && period <= 8 && all.indexOf(period) === index;
+    }).sort(function (a, b) { return a - b; });
+  }
+
+  function normalizeGrades(input) {
+    if (input == null) return [6, 7, 8];
+    if (!Array.isArray(input)) return null;
+    var grades = input.map(Number);
+    if (grades.some(function (grade) { return [6, 7, 8].indexOf(grade) === -1; })) return null;
+    return grades.filter(function (grade, index) { return grades.indexOf(grade) === index; }).sort();
+  }
+
+  function getCoreClassBank() {
+    var classes = configuredCoreClassBank || defaultCoreClassBank();
+    return classes.map(function (item) {
+      return Object.assign({}, item, { periods: item.periods.slice() });
+    });
+  }
+
+  function normalizeCoreClassBank(input, otherCourses) {
+    if (!Array.isArray(input)) return { ok: false, error: "Core bank must be a class list." };
+    var defaults = defaultCoreClassBank();
+    if (input.length !== defaults.length) return { ok: false, error: "Core bank must keep all 15 grade-level required classes." };
+    var seen = {};
+    var seenSlots = {};
+    var normalized = [];
+    for (var i = 0; i < input.length; i++) {
+      var item = input[i] || {};
+      var original = defaults.find(function (candidate) { return candidate.id === item.id; });
+      var name = String(item.name || "").trim();
+      var grade = Number(item.grade);
+      var subject = String(item.subject || "");
+      var primaryTeacher = String(item.primaryTeacher || "").trim();
+      var periods = normalizePeriods(item.periods);
+      var capacity = Number(item.capacity);
+      var key = name.toLowerCase();
+      var active = true;
+      var slot = grade + "-" + subject;
+      var family = String(item.family || subject).trim();
+      if (!original || !name || seen[key] || [6, 7, 8].indexOf(grade) === -1 ||
+        ["Math", "ELA", "History", "Science", "PE"].indexOf(subject) === -1 || seenSlots[slot] ||
+        (active && !primaryTeacher) || (active && !periods.length) ||
+        !Number.isInteger(capacity) || capacity < 1 || capacity > 1000 || !family) {
+        return { ok: false, error: "Each core class needs a unique name, a unique grade/subject, a teacher, valid periods, a family, and 1–1,000 seats." };
+      }
+      seen[key] = true;
+      seenSlots[slot] = true;
+      normalized.push({
+        id: original.id,
+        name: name,
+        grade: grade,
+        subject: subject,
+        family: family,
+        primaryTeacher: primaryTeacher,
+        periods: periods,
+        capacity: capacity,
+        required: !!item.required,
+        waivable: !!item.waivable,
+        active: active,
+        requestable: !item.required,
+        backupEligible: !!item.backupEligible
+      });
+    }
+    var otherNames = {};
+    var otherBankCourses = Array.isArray(otherCourses)
+      ? otherCourses
+      : getElectiveClassBank().concat(configuredCustomCourses);
+    otherBankCourses.forEach(function (course) {
+      if (course && course.name) otherNames[String(course.name).trim().toLowerCase()] = true;
+    });
+    if (normalized.some(function (course) { return otherNames[course.name.toLowerCase()]; })) {
+      return { ok: false, error: "Core class names must be unique across both banks." };
+    }
+    return { ok: true, classes: normalized };
+  }
+
+  function setCoreClassBank(input) {
+    var outcome = normalizeCoreClassBank(input);
+    if (!outcome.ok) return outcome;
+    configuredCoreClassBank = outcome.classes;
+    return { ok: true, classes: getCoreClassBank() };
+  }
+
+  function setClassBanks(input) {
+    var source = input || {};
+    var schoolRulesOutcome = Object.prototype.hasOwnProperty.call(source, "schoolRules")
+      ? normalizeSchoolRules(source.schoolRules)
+      : { ok: true, schoolRules: getSchoolRules() };
+    if (!schoolRulesOutcome.ok) return schoolRulesOutcome;
+    var electiveInput = source.electiveClasses || getElectiveClassBank();
+    var customInput = Array.isArray(source.customCourses) ? source.customCourses : configuredCustomCourses;
+    var core = normalizeCoreClassBank(
+      source.coreClasses || getCoreClassBank(),
+      electiveInput.concat(customInput)
+    );
+    if (!core.ok) return core;
+    var electives = normalizeElectiveClassBank(electiveInput, core.classes);
+    if (!electives.ok) return electives;
+    var names = {};
+    core.classes.forEach(function (course) { names[course.name.toLowerCase()] = true; });
+    if (electives.classes.some(function (course) { return names[course.name.toLowerCase()]; })) {
+      return { ok: false, error: "Class names must be unique across the core and elective banks." };
+    }
+    configuredCoreClassBank = core.classes;
+    configuredElectiveClassBank = electives.classes;
+    configuredSchoolRules = schoolRulesOutcome.schoolRules;
+    return {
+      ok: true,
+      coreClasses: getCoreClassBank(),
+      electiveClasses: getElectiveClassBank(),
+      schoolRules: getSchoolRules()
+    };
+  }
+
   var competitionSet = objectSet(academicCompetitionCourses);
   var electiveSet = objectSet(electiveCourses);
   var requestSet = objectSet(allRequestCourses);
+  var configuredCustomCourses = [];
+  var configuredCoreClassBank = null;
+  var configuredElectiveClassBank = null;
 
   function objectSet(list) {
     var set = {};
     for (var i = 0; i < list.length; i++) set[list[i]] = true;
     return set;
+  }
+
+  function normalizeCustomCourses(input) {
+    if (!Array.isArray(input)) return [];
+    var seen = {};
+    var occupied = {};
+    getCoreClassBank().forEach(function (course) { occupied[course.name.toLowerCase()] = true; });
+    getElectiveClassBank().forEach(function (course) { occupied[course.name.toLowerCase()] = true; });
+    return input.map(function (item) {
+      var name = String(item && item.name || "").trim();
+      var teacher = String(item && item.teacher || "").trim();
+      var periods = normalizePeriods(item && item.periods);
+      var grades = normalizeGrades(item && item.grades);
+      var capacity = Number(item && item.capacity);
+      if (!capacity) capacity = 24;
+      var family = String(item && item.family || inferSubjectFamily(name)).trim();
+      var level = item && item.level != null ? Number(item.level) : inferCourseLevel(name);
+      var key = name.toLowerCase();
+      if (!name || !teacher || !grades || !periods.length || !grades.length || !Number.isInteger(capacity) || capacity < 1 ||
+        capacity > 1000 || !family || !Number.isInteger(level) || level < 0 || level > 3 ||
+        seen[key] || occupied[key]) {
+        return null;
+      }
+      seen[key] = true;
+      return {
+        id: String(item && item.id || "custom-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-")),
+        name: name,
+        teacher: teacher,
+        periods: periods,
+        grades: grades,
+        capacity: capacity,
+        category: item && item.category === "Academic competition" ? "Academic competition" : "Elective",
+        family: family,
+        level: level,
+        active: true,
+        requestable: true,
+        backupEligible: !!(item && item.backupEligible),
+        custom: true
+      };
+    }).filter(Boolean);
+  }
+
+  function setCustomCourses(input) {
+    configuredCustomCourses = normalizeCustomCourses(input);
+    return getCustomCourses();
+  }
+
+  function getCustomCourses() {
+    return configuredCustomCourses.map(function (course) {
+      return {
+        name: course.name,
+        teacher: course.teacher,
+        periods: course.periods.slice(),
+        grades: course.grades.slice(),
+        capacity: course.capacity,
+        id: course.id,
+        category: course.category,
+        family: course.family,
+        level: course.level,
+        active: course.active,
+        requestable: course.requestable,
+        backupEligible: course.backupEligible,
+        custom: true
+      };
+    });
+  }
+
+  function getRequestCourses() {
+    var coreRequests = getCoreClassBank().filter(function (course) {
+      return course.active && course.requestable && !course.required;
+    }).map(function (course) { return course.name; });
+    return coreRequests.concat(getElectiveClassBank().filter(function (course) {
+      return course.active && course.requestable;
+    }).map(function (course) { return course.name; })).concat(
+      configuredCustomCourses.filter(function (course) {
+        return course.active && course.requestable;
+      }).map(function (course) { return course.name; })
+    );
+  }
+
+  function courseEligibleForGrade(item, grade) {
+    if (grade == null || grade === "") return true;
+    if (item.grade != null) return Number(item.grade) === Number(grade);
+    return !Array.isArray(item.grades) || item.grades.map(Number).indexOf(Number(grade)) !== -1;
+  }
+
+  function isConfiguredRequest(course, config, grade) {
+    var core = config && Array.isArray(config.coreClasses) ? config.coreClasses : getCoreClassBank();
+    var builtIns = config && Array.isArray(config.electiveClasses) ? config.electiveClasses : getElectiveClassBank();
+    var custom = config && Array.isArray(config.customCourses) ? config.customCourses : configuredCustomCourses;
+    return core.some(function (item) {
+      return item.name === course && item.active !== false && item.requestable && !item.required && courseEligibleForGrade(item, grade);
+    }) || builtIns.some(function (item) {
+      return item.name === course && item.active && item.requestable && courseEligibleForGrade(item, grade);
+    }) || custom.some(function (item) {
+      return item.name === course && item.active && item.requestable !== false && courseEligibleForGrade(item, grade);
+    });
+  }
+
+  function isRequestAvailableForGrade(course, grade) {
+    return isConfiguredRequest(course, null, grade);
   }
 
   function escapeHtml(value) {
@@ -174,7 +472,7 @@
     return 0;
   }
 
-  function subjectFamily(course) {
+  function inferSubjectFamily(course) {
     var name = String(course || "");
     if (name.indexOf("Science Olympiad") !== -1) return "Science Olympiad";
     if (name.indexOf("Math") !== -1) return "Math";
@@ -185,49 +483,79 @@
     return name.replace(/ [123]$/, "");
   }
 
-  function courseLevel(course) {
+  function inferCourseLevel(course) {
     var match = String(course || "").match(/ ([123])$/);
     return match ? Number(match[1]) : 0;
   }
 
+  function findConfiguredClass(course) {
+    var key = String(course || "");
+    var core = configuredCoreClassBank || [];
+    var electives = configuredElectiveClassBank || [];
+    for (var i = 0; i < core.length; i++) if (core[i].name === key) return core[i];
+    for (var e = 0; e < electives.length; e++) if (electives[e].name === key) return electives[e];
+    for (var c = 0; c < configuredCustomCourses.length; c++) {
+      if (configuredCustomCourses[c].name === key) return configuredCustomCourses[c];
+    }
+    return null;
+  }
+
+  function subjectFamily(course) {
+    var configured = findConfiguredClass(course);
+    return configured && configured.family ? configured.family : inferSubjectFamily(course);
+  }
+
+  function courseLevel(course) {
+    var configured = findConfiguredClass(course);
+    return configured && configured.level != null ? Number(configured.level) : inferCourseLevel(course);
+  }
+
   function isCompetitionCourse(course) {
-    return !!competitionSet[course];
+    var configured = findConfiguredClass(course);
+    return configured ? configured.category === "Academic competition" : !!competitionSet[course];
   }
 
   // Backups may be level 1, or a course that has no level number.
   // Level 2, level 3, and application-only competitions are not backups.
   function isBackupEligible(course) {
-    if (!electiveSet[course]) return false;
+    var configured = findConfiguredClass(course);
+    if (!configured && !electiveSet[course]) return false;
     if (isCompetitionCourse(course)) return false;
     var level = courseLevel(course);
-    return level !== 2 && level !== 3;
+    if (level === 2 || level === 3) return false;
+    return configured ? !!configured.backupEligible : electiveSet[course];
   }
 
-  function backupCourseList() {
-    var list = [];
-    for (var i = 0; i < electiveCourses.length; i++) {
-      if (isBackupEligible(electiveCourses[i])) list.push(electiveCourses[i]);
-    }
+  function backupCourseList(grade) {
+    var list = getElectiveClassBank().filter(function (course) {
+      return course.active && course.requestable && courseEligibleForGrade(course, grade) && isBackupEligible(course.name);
+    }).map(function (course) { return course.name; });
+    getCoreClassBank().forEach(function (course) {
+      if (course.active && course.requestable && !course.required &&
+        courseEligibleForGrade(course, grade) && isBackupEligible(course.name)) {
+        list.push(course.name);
+      }
+    });
+    configuredCustomCourses.forEach(function (course) {
+      if (course.active && course.requestable && courseEligibleForGrade(course, grade) &&
+        isBackupEligible(course.name)) list.push(course.name);
+    });
     list.sort(compareText);
     return list;
   }
 
-  function requiredCoursesForGrade(student) {
-    var grade = student.grade;
-    var courses = [
-      grade + " Math",
-      grade + " ELA",
-      grade + " History",
-      grade + " Science"
-    ];
-    if (!student.peWaiver) courses.push(grade + " PE");
-    return courses;
+  function requiredCoursesForGrade(student, config) {
+    var bank = config && Array.isArray(config.coreClasses) ? config.coreClasses : getCoreClassBank();
+    return bank.filter(function (course) {
+      return course.active !== false && Number(course.grade) === Number(student.grade) &&
+        course.required !== false && (!course.waivable || !student.peWaiver);
+    });
   }
 
-  function requiredFamilies(student) {
-    var families = ["Math", "ELA", "History", "Science"];
-    if (!student.peWaiver) families.push("PE");
-    return families;
+  function requiredFamilies(student, config) {
+    return requiredCoursesForGrade(student, config).map(function (course) {
+      return course.family || subjectFamily(course.name);
+    });
   }
 
   function gradePriority(grade) {
@@ -238,29 +566,38 @@
   }
 
   function getLunchAfterPeriod(grade) {
-    return Number(grade) === 6 ? 4 : 5;
+    var rules = getSchoolRules().lunchAfterPeriodByGrade;
+    return rules[Number(grade)] || 5;
   }
 
   function createEmptySchedule() {
     var schedule = {};
-    for (var period = 1; period <= 7; period++) schedule[period] = null;
+    for (var period = 1; period <= getPeriodCount(); period++) schedule[period] = null;
     return schedule;
   }
 
   function periodSearchOrder(preferred) {
-    var start = preferred >= 1 && preferred <= 7 ? preferred : 1;
+    var count = getPeriodCount();
+    var start = preferred >= 1 && preferred <= count ? preferred : 1;
     var order = [];
-    for (var i = 0; i < 7; i++) order.push(((start - 1 + i) % 7) + 1);
+    for (var i = 0; i < count; i++) order.push(((start - 1 + i) % count) + 1);
     return order;
   }
 
   function resolveConfig(config) {
     var source = config || {};
+    var coreOutcome = normalizeCoreClassBank(source.coreClasses || getCoreClassBank());
+    if (!coreOutcome.ok) throw new Error(coreOutcome.error);
+    var electiveOutcome = normalizeElectiveClassBank(source.electiveClasses || getElectiveClassBank());
+    if (!electiveOutcome.ok) throw new Error(electiveOutcome.error);
     return {
-      periods: source.periods || SCHEDULE_DEFAULTS.periods.slice(),
+      periods: source.periods || getActivePeriods(),
       grades: source.grades || SCHEDULE_DEFAULTS.grades.slice(),
       coreSectionSize: source.coreSectionSize || SCHEDULE_DEFAULTS.coreSectionSize,
-      peSectionSize: source.peSectionSize || SCHEDULE_DEFAULTS.peSectionSize
+      peSectionSize: source.peSectionSize || SCHEDULE_DEFAULTS.peSectionSize,
+      coreClasses: coreOutcome.classes,
+      electiveClasses: electiveOutcome.classes,
+      customCourses: normalizeCustomCourses(source.customCourses || configuredCustomCourses)
     };
   }
 
@@ -307,7 +644,7 @@
       ["M/J Intro to Personal Financial Literacy", "Mr. Grayson", 24]
     ];
     for (var e = 0; e < exclusive.length; e++) {
-      for (var period = 1; period <= 7; period++) {
+      for (var period = 1; period <= getPeriodCount(); period++) {
         add(exclusive[e][0], exclusive[e][1], period, exclusive[e][2]);
       }
     }
@@ -355,9 +692,217 @@
     return plans;
   }
 
+  function getElectiveClassBank() {
+    if (configuredElectiveClassBank) {
+      return configuredElectiveClassBank.map(function (item) {
+        return Object.assign({}, item, { periods: item.periods.slice(), grades: item.grades.slice() });
+      });
+    }
+    var byCourse = {};
+    var plans = electiveSectionPlans();
+    for (var i = 0; i < plans.length; i++) {
+      var plan = plans[i];
+      if (!byCourse[plan.course]) {
+        byCourse[plan.course] = {
+          id: "elective-" + Object.keys(byCourse).length,
+          name: plan.course,
+          teacher: plan.teacher,
+          periods: [],
+          grades: [6, 7, 8],
+          capacity: plan.seats,
+          category: competitionSet[plan.course] ? "Academic competition" : "Elective",
+          family: subjectFamily(plan.course),
+          level: courseLevel(plan.course),
+          active: true,
+          requestable: true,
+          backupEligible: isBackupEligible(plan.course),
+          custom: false
+        };
+      }
+      if (byCourse[plan.course].periods.indexOf(plan.period) === -1) {
+        byCourse[plan.course].periods.push(plan.period);
+      }
+    }
+    return Object.keys(byCourse).map(function (course) {
+      byCourse[course].periods.sort(function (a, b) { return a - b; });
+      return byCourse[course];
+    });
+  }
+
+  function normalizeElectiveClassBank(input, coreCourses) {
+    if (!Array.isArray(input)) return { ok: false, error: "Elective bank must be a class list." };
+    var defaults = getElectiveClassBank();
+    if (input.length !== defaults.length) return { ok: false, error: "Edit existing offerings here; add or remove classes with the bank controls." };
+    var normalized = [];
+    var coreNames = {};
+    (Array.isArray(coreCourses) ? coreCourses : getCoreClassBank()).forEach(function (course) {
+      coreNames[course.name.toLowerCase()] = true;
+    });
+    var seenIds = {};
+    var seenNames = {};
+    for (var i = 0; i < input.length; i++) {
+      var item = input[i] || {};
+      var original = defaults.find(function (candidate) { return candidate.id === item.id; });
+      var name = String(item.name || "").trim();
+      var teacher = String(item.teacher || "").trim();
+      var periods = normalizePeriods(item.periods);
+      var grades = normalizeGrades(item.grades);
+      var capacity = Number(item.capacity);
+      var category = item.category === "Academic competition" ? "Academic competition" : "Elective";
+      var family = String(item.family || "").trim();
+      var level = Number(item.level);
+      var active = true;
+      if (!original || seenIds[item.id] || !name || seenNames[name.toLowerCase()] || coreNames[name.toLowerCase()] ||
+        !grades || !teacher || !periods.length || !grades.length ||
+        !Number.isInteger(capacity) || capacity < 1 || capacity > 1000 ||
+        !family || !Number.isInteger(level) || level < 0 || level > 3) {
+        return { ok: false, error: "Each elective needs a unique name, teacher, valid periods, family, level, and 1–1,000 seats." };
+      }
+      seenIds[item.id] = true;
+      seenNames[name.toLowerCase()] = true;
+      var requestable = true;
+      var backupEligible = !!item.backupEligible && category !== "Academic competition" && level < 2;
+      normalized.push({
+        id: original.id,
+        name: name,
+        teacher: teacher,
+        periods: periods,
+        grades: grades,
+        capacity: capacity,
+        category: category,
+        family: family,
+        level: level,
+        active: active,
+        requestable: requestable,
+        backupEligible: backupEligible,
+        custom: false
+      });
+    }
+    return { ok: true, classes: normalized };
+  }
+
+  function setElectiveClassBank(input) {
+    var outcome = normalizeElectiveClassBank(input);
+    if (!outcome.ok) return outcome;
+    configuredElectiveClassBank = outcome.classes;
+    return { ok: true, classes: getElectiveClassBank() };
+  }
+
+  function getClassBankConfiguration() {
+    return {
+      coreClasses: getCoreClassBank(),
+      electiveClasses: getElectiveClassBank(),
+      customCourses: getCustomCourses(),
+      schoolRules: getSchoolRules()
+    };
+  }
+
+  var CLASS_BANK_BACKUP_FORMAT = "smartschedule-class-bank-backup";
+  var CLASS_BANK_BACKUP_VERSION = 3;
+
+  function createClassBankBackup(configuration, exportedAt) {
+    var source = configuration || getClassBankConfiguration();
+    return {
+      format: CLASS_BANK_BACKUP_FORMAT,
+      version: CLASS_BANK_BACKUP_VERSION,
+      exportedAt: String(exportedAt || new Date().toISOString()),
+      configuration: {
+        coreClasses: Array.isArray(source.coreClasses) ? source.coreClasses : [],
+        electiveClasses: Array.isArray(source.electiveClasses) ? source.electiveClasses : [],
+        customCourses: Array.isArray(source.customCourses) ? source.customCourses : [],
+        schoolRules: source.schoolRules || getSchoolRules()
+      }
+    };
+  }
+
+  function parseClassBankBackup(input) {
+    var backup;
+    try {
+      backup = typeof input === "string" ? JSON.parse(input) : input;
+    } catch (error) {
+      return { ok: false, error: "The selected file is not valid JSON." };
+    }
+    if (!backup || typeof backup !== "object" || Array.isArray(backup)) {
+      return { ok: false, error: "The selected file is not a SmartSchedule setup backup." };
+    }
+    if (backup.format !== CLASS_BANK_BACKUP_FORMAT) {
+      return { ok: false, error: "This file is not a SmartSchedule class-bank backup." };
+    }
+    if (backup.version !== 1 && backup.version !== 2 && backup.version !== CLASS_BANK_BACKUP_VERSION) {
+      return { ok: false, error: "This backup version is not supported by this preview." };
+    }
+    var configuration = backup.configuration;
+    if (!configuration || typeof configuration !== "object" ||
+      !Array.isArray(configuration.coreClasses) ||
+      !Array.isArray(configuration.electiveClasses) ||
+      !Array.isArray(configuration.customCourses)) {
+      return { ok: false, error: "The backup is missing one or more class-bank lists." };
+    }
+    if (backup.version === CLASS_BANK_BACKUP_VERSION &&
+      (!configuration.schoolRules || typeof configuration.schoolRules !== "object" ||
+        Array.isArray(configuration.schoolRules))) {
+      return { ok: false, error: "The backup is missing school rule settings." };
+    }
+    var schoolRules = backup.version === 1
+      ? SCHOOL_RULES_DEFAULTS
+      : Object.assign({}, SCHOOL_RULES_DEFAULTS, configuration.schoolRules || {});
+    if (schoolRules.lunchAfterPeriodByGrade) {
+      schoolRules.lunchAfterPeriodByGrade = Object.assign(
+        {},
+        SCHOOL_RULES_DEFAULTS.lunchAfterPeriodByGrade,
+        schoolRules.lunchAfterPeriodByGrade
+      );
+    }
+    if (!schoolRules || typeof schoolRules !== "object" || Array.isArray(schoolRules)) {
+      return { ok: false, error: "The backup is missing school rule settings." };
+    }
+    return {
+      ok: true,
+      exportedAt: String(backup.exportedAt || ""),
+      configuration: {
+        coreClasses: configuration.coreClasses,
+        electiveClasses: configuration.electiveClasses,
+        customCourses: configuration.customCourses,
+        schoolRules: schoolRules
+      }
+    };
+  }
+
+  function restoreClassBankBackup(input) {
+    var parsed = parseClassBankBackup(input);
+    if (!parsed.ok) return parsed;
+    var previous = getClassBankConfiguration();
+    var bankResult = setClassBanks(parsed.configuration);
+    if (!bankResult.ok) {
+      return { ok: false, error: bankResult.error };
+    }
+    var restoredCustom = setCustomCourses(parsed.configuration.customCourses);
+    if (restoredCustom.length !== parsed.configuration.customCourses.length) {
+      setClassBanks(previous);
+      setCustomCourses(previous.customCourses);
+      return {
+        ok: false,
+        error: "The backup contains an invalid or conflicting custom class. Your current setup was kept."
+      };
+    }
+    return {
+      ok: true,
+      exportedAt: parsed.exportedAt,
+      previous: previous,
+      configuration: getClassBankConfiguration()
+    };
+  }
+
   function buildMasterSchedule(teacherNames, config) {
     var settings = resolveConfig(config);
     var names = resolveTeacherNames(teacherNames);
+    if (!configuredCoreClassBank && teacherNames) {
+      settings.coreClasses = settings.coreClasses.map(function (course) {
+        return Object.assign({}, course, {
+          primaryTeacher: names[course.grade][course.subject]
+        });
+      });
+    }
     var sections = {};
     var busy = {};
     var warnings = [];
@@ -386,8 +931,21 @@
 
     // Prefer the requested period. If that teacher is already busy then, try
     // the other periods in order. If every period is taken, skip the section.
-    function placeSection(course, teacher, period, seats, priority) {
-      var order = periodSearchOrder(period);
+    function placeSection(course, teacher, period, seats, priority, allowedPeriods) {
+      var order;
+      if (Array.isArray(allowedPeriods) && allowedPeriods.length) {
+        var start = allowedPeriods.indexOf(period);
+        var configuredOrder = start < 0
+          ? allowedPeriods.slice()
+          : allowedPeriods.slice(start).concat(allowedPeriods.slice(0, start));
+        order = configuredOrder.filter(function (candidate) {
+          return settings.periods.indexOf(Number(candidate)) !== -1;
+        });
+      } else {
+        order = periodSearchOrder(period).filter(function (candidate) {
+          return settings.periods.indexOf(Number(candidate)) !== -1;
+        });
+      }
       for (var i = 0; i < order.length; i++) {
         var candidate = order[i];
         if (!teacherFree(teacher, candidate)) continue;
@@ -407,36 +965,38 @@
       return false;
     }
 
-    var subjects = ["Math", "ELA", "History", "Science"];
-    for (var g = 0; g < settings.grades.length; g++) {
-      var grade = settings.grades[g];
-      for (var s = 0; s < subjects.length; s++) {
-        var subject = subjects[s];
-        var course = grade + " " + subject;
-        var primary = names[grade][subject];
-        var assistant = ASSISTANT_TEACHERS[grade][subject];
-        for (var p = 0; p < settings.periods.length; p++) {
-          var period = settings.periods[p];
-          placeSection(course, primary, period, settings.coreSectionSize, 0);
-          placeSection(course, assistant, period, settings.coreSectionSize, 1);
+    for (var coreIndex = 0; coreIndex < settings.coreClasses.length; coreIndex++) {
+      var coreClass = settings.coreClasses[coreIndex];
+      if (coreClass.active === false) continue;
+      for (var corePeriodIndex = 0; corePeriodIndex < coreClass.periods.length; corePeriodIndex++) {
+        var corePeriod = coreClass.periods[corePeriodIndex];
+        if (settings.periods.indexOf(Number(corePeriod)) === -1) continue;
+        if (coreClass.primaryTeacher) {
+          placeSection(coreClass.name, coreClass.primaryTeacher, corePeriod, coreClass.capacity, 0, coreClass.periods);
+        }
+        var assistant = ASSISTANT_TEACHERS[coreClass.grade] && ASSISTANT_TEACHERS[coreClass.grade][coreClass.subject];
+        if (assistant) {
+          placeSection(coreClass.name, assistant, corePeriod, coreClass.capacity, 1, coreClass.periods);
         }
       }
-      var peCourse = grade + " PE";
-      for (var pe = 0; pe < settings.periods.length; pe++) {
-        var pePeriod = settings.periods[pe];
-        placeSection(peCourse, names[grade].PE, pePeriod, settings.peSectionSize, 0);
-        placeSection(peCourse, ASSISTANT_TEACHERS[grade].PE, pePeriod, settings.peSectionSize, 1);
+    }
+
+    var electives = settings.electiveClasses.concat(settings.customCourses);
+    for (var i = 0; i < electives.length; i++) {
+      var plan = electives[i];
+      if (plan.active === false || plan.requestable === false) continue;
+      for (var electivePeriodIndex = 0; electivePeriodIndex < plan.periods.length; electivePeriodIndex++) {
+        var electivePeriod = plan.periods[electivePeriodIndex];
+        if (settings.periods.indexOf(Number(electivePeriod)) === -1) continue;
+        if (!placeSection(plan.name, plan.teacher, electivePeriod, plan.capacity, 0, plan.periods)) {
+          warnings.push(plan.name + " could not be offered in Period " + electivePeriod + " because no configured section was available.");
+        }
       }
     }
 
-    var electives = electiveSectionPlans();
-    for (var i = 0; i < electives.length; i++) {
-      var plan = electives[i];
-      placeSection(plan.course, plan.teacher, plan.period, plan.seats);
-    }
-
-    for (var c = 0; c < allRequestCourses.length; c++) {
-      var requestCourse = allRequestCourses[c];
+    var requestCourses = getRequestCourses();
+    for (var c = 0; c < requestCourses.length; c++) {
+      var requestCourse = requestCourses[c];
       if (!sections[requestCourse] || sections[requestCourse].length === 0) {
         warnings.push("No section was created for " + requestCourse + ".");
       }
@@ -480,14 +1040,14 @@
 
   function familyTaken(schedule, course) {
     var family = subjectFamily(course);
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (schedule[period] && subjectFamily(schedule[period].course) === family) return true;
     }
     return false;
   }
 
   function scheduleHasFamily(schedule, family) {
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (schedule[period] && subjectFamily(schedule[period].course) === family) return true;
     }
     return false;
@@ -495,7 +1055,7 @@
 
   function openPeriods(schedule) {
     var open = [];
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (!schedule[period]) open.push(period);
     }
     return open;
@@ -514,15 +1074,19 @@
     return result;
   }
 
-  function collectReasons(student, schedule) {
+  function collectReasons(student, schedule, config) {
     var reasons = [];
-    var required = requiredCoursesForGrade(student);
+    var required = requiredCoursesForGrade(student, config);
     for (var i = 0; i < required.length; i++) {
-      if (!scheduleHasFamily(schedule, subjectFamily(required[i]))) {
-        reasons.push("Missing required class: " + required[i] + ".");
+      var found = false;
+      for (var period = 1; period <= getPeriodCount(); period++) {
+        if (schedule[period] && schedule[period].course === required[i].name) found = true;
+      }
+      if (!found) {
+        reasons.push("Missing required class: " + required[i].name + ".");
       }
     }
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (!schedule[period]) reasons.push("Period " + period + " has no class.");
     }
     return reasons;
@@ -530,29 +1094,20 @@
 
   // indexInGrade spreads students across periods so they do not all want the
   // same core section. 0 means period pattern A, 1 means the next rotation.
-  function buildStudentSchedule(student, sections, indexInGrade) {
+  function buildStudentSchedule(student, sections, indexInGrade, config) {
     var schedule = createEmptySchedule();
     var received = [];
     var missed = [];
-    var rotation = (indexInGrade || 0) % 7;
+    var periodCount = getPeriodCount();
+    var rotation = (indexInGrade || 0) % periodCount;
 
     function preferred(offset) {
-      return ((offset + rotation) % 7) + 1;
+      return ((offset + rotation) % periodCount) + 1;
     }
 
-    var coreSubjects = ["Math", "ELA", "History", "Science"];
-    for (var c = 0; c < coreSubjects.length; c++) {
-      var coreCourse = student.grade + " " + coreSubjects[c];
-      placeInFirstOpen(schedule, sections, coreCourse, periodSearchOrder(preferred(c)));
-    }
-
-    if (!student.peWaiver) {
-      placeInFirstOpen(
-        schedule,
-        sections,
-        student.grade + " PE",
-        periodSearchOrder(preferred(4))
-      );
+    var requiredCore = requiredCoursesForGrade(student, config);
+    for (var c = 0; c < requiredCore.length; c++) {
+      placeInFirstOpen(schedule, sections, requiredCore[c].name, periodSearchOrder(preferred(c)));
     }
 
     var rankings = Array.isArray(student.rankings) ? student.rankings : [];
@@ -560,7 +1115,7 @@
       if (openPeriods(schedule).length === 0) break;
       var requested = rankings[r];
       if (!requested) continue;
-      if (!requestSet[requested] || familyTaken(schedule, requested)) {
+      if (!isConfiguredRequest(requested, config, student.grade) || familyTaken(schedule, requested)) {
         missed.push({ course: requested, rank: r + 1 });
         continue;
       }
@@ -572,7 +1127,7 @@
       else missed.push({ course: requested, rank: r + 1 });
     }
 
-    var backups = backupCourseList();
+    var backups = backupCourseList(student.grade);
     var cursor = backups.length ? (indexInGrade || 0) % backups.length : 0;
     var empties = openPeriods(schedule);
     for (var e = 0; e < empties.length; e++) {
@@ -593,7 +1148,7 @@
       }
     }
 
-    var reasons = collectReasons(student, schedule);
+    var reasons = collectReasons(student, schedule, config);
     var complete = reasons.length === 0;
     return {
       student: student,
@@ -627,7 +1182,7 @@
       var grade = entry.student.grade;
       var indexInGrade = counters[grade] || 0;
       counters[grade] = indexInGrade + 1;
-      return buildStudentSchedule(entry.student, built.sections, indexInGrade);
+      return buildStudentSchedule(entry.student, built.sections, indexInGrade, built.config);
     });
 
     return {
@@ -635,6 +1190,66 @@
       sections: built.sections,
       warnings: built.warnings
     };
+  }
+
+  function buildMasterList(results, sectionCatalog) {
+    var periods = [];
+    for (var period = 1; period <= getPeriodCount(); period++) {
+      periods.push({ period: period, sections: [], unassigned: [] });
+    }
+    var sectionMaps = periods.map(function () { return {}; });
+    var catalog = sectionCatalog || {};
+    var list = Array.isArray(results) ? results : [];
+    for (var i = 0; i < list.length; i++) {
+      var result = list[i] || {};
+      var student = result.student || {};
+      var studentInfo = {
+        name: String(student.name || "Unnamed student"),
+        grade: Number(student.grade) || null,
+        resultIndex: i
+      };
+      var schedule = result.schedule || {};
+      for (var p = 1; p <= getPeriodCount(); p++) {
+        var assignment = schedule[p] || schedule[String(p)];
+        if (!assignment || !assignment.course) {
+          periods[p - 1].unassigned.push(studentInfo);
+          continue;
+        }
+        var sectionId = assignment.sectionId || assignment.course + "|p" + p + "|" + (assignment.teacher || "");
+        var sectionMap = sectionMaps[p - 1];
+        if (!sectionMap[sectionId]) {
+          var options = catalog[assignment.course] || [];
+          var catalogSection = options.find(function (section) {
+            return section.id === assignment.sectionId || (section.period === p && section.teacher === assignment.teacher);
+          });
+          var section = {
+            id: sectionId,
+            course: String(assignment.course),
+            teacher: String(assignment.teacher || ""),
+            period: p,
+            capacity: catalogSection ? Number(catalogSection.capacity) : null,
+            students: []
+          };
+          sectionMap[sectionId] = section;
+          periods[p - 1].sections.push(section);
+        }
+        sectionMap[sectionId].students.push(studentInfo);
+      }
+    }
+    periods.forEach(function (periodData) {
+      periodData.sections.sort(function (a, b) {
+        return compareText(a.course, b.course) || compareText(a.teacher, b.teacher) || compareText(a.id, b.id);
+      });
+      periodData.sections.forEach(function (section) {
+        section.students.sort(function (a, b) {
+          return (a.grade || 0) - (b.grade || 0) || compareText(a.name, b.name);
+        });
+      });
+      periodData.unassigned.sort(function (a, b) {
+        return (a.grade || 0) - (b.grade || 0) || compareText(a.name, b.name);
+      });
+    });
+    return periods;
   }
 
   function createDemoStudents() {
@@ -649,10 +1264,11 @@
       "Lucas Reed"
     ];
     var students = [];
+    var requestCourses = getRequestCourses();
     for (var i = 0; i < names.length; i++) {
       var rankings = [];
-      for (var k = 0; k < 5; k++) {
-        rankings.push(allRequestCourses[(i * 7 + k * 5) % allRequestCourses.length]);
+      for (var k = 0; k < 5 && requestCourses.length; k++) {
+        rankings.push(requestCourses[(i * 7 + k * 5) % requestCourses.length]);
       }
       students.push({
         name: names[i],
@@ -665,25 +1281,13 @@
       name: "Preference Example A",
       grade: 6,
       peWaiver: false,
-      rankings: [
-        "M/J 2-D Studio Art 1",
-        "Spanish 1",
-        "M/J Chorus 1",
-        "M/J Theatre 1",
-        "M/J Creative Writing 1"
-      ]
+      rankings: requestCourses.slice(0, 5)
     });
     students.push({
       name: "Preference Example B",
       grade: 8,
       peWaiver: false,
-      rankings: [
-        "Spanish 1",
-        "M/J Chorus 1",
-        "M/J Theatre 1",
-        "M/J Creative Writing 1",
-        "M/J 2-D Studio Art 1"
-      ]
+      rankings: requestCourses.slice(0, 5).reverse()
     });
     return students;
   }
@@ -853,7 +1457,8 @@
 
   function sortCourseList(list) {
     var order = {};
-    for (var i = 0; i < allRequestCourses.length; i++) order[allRequestCourses[i]] = i;
+    var requestCourses = getRequestCourses();
+    for (var i = 0; i < requestCourses.length; i++) order[requestCourses[i]] = i;
     return list.slice().sort(function (a, b) {
       return (order[a] || 0) - (order[b] || 0);
     });
@@ -871,14 +1476,21 @@
     return { ok: false, kind: "ambiguous", options: sortCourseList(options), typed: typed };
   }
 
-  function fuzzyCourses(key) {
+  function fuzzyCourses(key, requestCourses) {
     var allowed = maxTypoDistance(key.length);
     if (!allowed) return { kind: "none" };
     var stripped = key.replace(/ /g, "");
     var bestByCourse = {};
+    var candidates = [];
+    for (var r = 0; r < requestCourses.length; r++) {
+      candidates.push({ key: courseKey(requestCourses[r]), course: requestCourses[r] });
+    }
     for (var i = 0; i < searchKeys.length; i++) {
-      var target = searchKeys[i].key;
-      var course = searchKeys[i].course;
+      if (requestCourses.indexOf(searchKeys[i].course) !== -1) candidates.push(searchKeys[i]);
+    }
+    for (var c = 0; c < candidates.length; c++) {
+      var target = candidates[c].key;
+      var course = candidates[c].course;
       if (!target || target === key) continue;
       var targetStripped = target.replace(/ /g, "");
       if (Math.abs(target.length - key.length) > allowed && Math.abs(targetStripped.length - stripped.length) > allowed) {
@@ -905,27 +1517,44 @@
     return { kind: "many", courses: sortCourseList(winners) };
   }
 
-  function classifyCourse(input) {
+  function classifyCourse(input, grade) {
     var typed = String(input || "").trim();
     var key = courseKey(typed);
     if (!key) return { ok: true, course: "", note: "" };
-    if (courseByKey[key]) return finishCourseMatch(courseByKey[key], typed);
+    var allCourses = getRequestCourses();
+    var requestCourses = grade == null
+      ? allCourses
+      : allCourses.filter(function (course) { return isConfiguredRequest(course, null, grade); });
+    for (var requestIndex = 0; requestIndex < requestCourses.length; requestIndex++) {
+      if (courseKey(requestCourses[requestIndex]) === key) {
+        return finishCourseMatch(requestCourses[requestIndex], typed);
+      }
+    }
+    if (grade != null) {
+      var unavailable = allCourses.find(function (course) { return courseKey(course) === key; });
+      if (unavailable) return { ok: false, kind: "ineligible", course: unavailable, typed: typed, grade: Number(grade) };
+    }
+    if (courseByKey[key] && requestCourses.indexOf(courseByKey[key]) !== -1) {
+      return finishCourseMatch(courseByKey[key], typed);
+    }
 
-    var aliasHits = aliasMap[key] || [];
+    var aliasHits = (aliasMap[key] || []).filter(function (course) {
+      return requestCourses.indexOf(course) !== -1;
+    });
     if (aliasHits.length === 1) return finishCourseMatch(aliasHits[0], typed);
     if (aliasHits.length > 1) return ambiguousCourseMatch(aliasHits, typed);
 
     if (key.length >= 5) {
       var contained = [];
-      for (var i = 0; i < allRequestCourses.length; i++) {
-        var official = courseKey(allRequestCourses[i]);
-        if (official.indexOf(key) !== -1) contained.push(allRequestCourses[i]);
+      for (var i = 0; i < requestCourses.length; i++) {
+        var official = courseKey(requestCourses[i]);
+        if (official.indexOf(key) !== -1) contained.push(requestCourses[i]);
       }
       if (contained.length === 1) return finishCourseMatch(contained[0], typed);
       if (contained.length > 1) return ambiguousCourseMatch(contained, typed);
     }
 
-    var fuzzy = fuzzyCourses(key);
+    var fuzzy = fuzzyCourses(key, requestCourses);
     if (fuzzy.kind === "one") return finishCourseMatch(fuzzy.course, typed);
     if (fuzzy.kind === "many") return ambiguousCourseMatch(fuzzy.courses, typed);
     return { ok: false, kind: "unknown", typed: typed };
@@ -933,7 +1562,8 @@
 
   function searchCourses(query) {
     var key = courseKey(query);
-    if (!key) return allRequestCourses.slice();
+    var requestCourses = getRequestCourses();
+    if (!key) return requestCourses;
     var seen = {};
     var found = [];
     function add(course) {
@@ -942,8 +1572,8 @@
         found.push(course);
       }
     }
-    for (var i = 0; i < allRequestCourses.length; i++) {
-      if (courseKey(allRequestCourses[i]).indexOf(key) !== -1) add(allRequestCourses[i]);
+    for (var i = 0; i < requestCourses.length; i++) {
+      if (courseKey(requestCourses[i]).indexOf(key) !== -1) add(requestCourses[i]);
     }
     for (var s = 0; s < searchKeys.length; s++) {
       if (searchKeys[s].key.indexOf(key) !== -1) add(searchKeys[s].course);
@@ -974,7 +1604,7 @@
     return { ok: false };
   }
 
-  function takeCoursePhrases(tokens) {
+  function takeCoursePhrases(tokens, grade) {
     var choices = [];
     var index = 0;
     while (index < tokens.length && choices.length < 5) {
@@ -982,7 +1612,7 @@
       var maxLen = Math.min(8, tokens.length - index);
       for (var len = maxLen; len >= 1; len--) {
         var phrase = tokens.slice(index, index + len).join(" ");
-        var match = classifyCourse(phrase);
+        var match = classifyCourse(phrase, grade);
         var useful = (match.ok && match.course) || match.kind === "ambiguous";
         if (useful) {
           found = { len: len, match: match, typed: phrase };
@@ -991,7 +1621,7 @@
       }
       if (!found) {
         var token = tokens[index];
-        choices.push({ match: classifyCourse(token), typed: token });
+        choices.push({ match: classifyCourse(token, grade), typed: token });
         index += 1;
       } else {
         choices.push(found);
@@ -1001,7 +1631,7 @@
     return choices;
   }
 
-  function takeCourseFields(fields) {
+  function takeCourseFields(fields, grade) {
     var choices = [];
     var index = 0;
     var limited = fields.slice(0, 8);
@@ -1011,8 +1641,8 @@
       for (var len = maxLen; len >= 1; len--) {
         var phrase = limited.slice(index, index + len).join(" ").replace(/\s+/g, " ").trim();
         var withComma = limited.slice(index, index + len).join(", ").trim();
-        var match = classifyCourse(phrase);
-        var commaMatch = classifyCourse(withComma);
+        var match = classifyCourse(phrase, grade);
+        var commaMatch = classifyCourse(withComma, grade);
         var chosen = match;
         var typed = phrase;
         if ((!match.ok || !match.course) && ((commaMatch.ok && commaMatch.course) || commaMatch.kind === "ambiguous")) {
@@ -1025,7 +1655,7 @@
         }
       }
       if (!found) {
-        choices.push({ match: classifyCourse(limited[index]), typed: limited[index] });
+        choices.push({ match: classifyCourse(limited[index], grade), typed: limited[index] });
         index += 1;
       } else {
         choices.push(found);
@@ -1087,7 +1717,7 @@
       name: name,
       grade: grade,
       waiver: waiver,
-      choices: takeCoursePhrases(rest)
+      choices: takeCoursePhrases(rest, grade.grade)
     };
   }
 
@@ -1187,7 +1817,7 @@
         } else {
           waiverParsed = parseWaiverStrict(waiverCell);
         }
-        choiceItems = takeCourseFields(cells.slice(3));
+        choiceItems = takeCourseFields(cells.slice(3), gradeParsed && gradeParsed.grade);
       }
 
       if (!name) {
@@ -1241,7 +1871,9 @@
           hard = true;
           errors.push({
             line: row.number,
-            message: "Line " + row.number + ': Unknown course "' + item.typed + '" for ' + name + ". Check the spelling against the course list."
+            message: match.kind === "ineligible"
+              ? "Line " + row.number + ': "' + match.course + '" is not offered to grade ' + gradeParsed.grade + " for " + name + "."
+              : "Line " + row.number + ': Unknown course "' + item.typed + '" for ' + name + ". Check the spelling against the course list."
           });
           continue;
         }
@@ -1398,12 +2030,13 @@
     if (section && section.seats < section.capacity) section.seats += 1;
   }
 
-  function takeSeat(sections, course, period) {
+  function takeSeat(sections, course, period, preferredSectionId) {
     var list = sections[course];
     if (!list) return null;
     var options = [];
     for (var i = 0; i < list.length; i++) {
-      if (list[i].period === period && list[i].seats > 0) options.push(list[i]);
+      if (list[i].period === period && list[i].seats > 0 &&
+          (!preferredSectionId || list[i].id === preferredSectionId)) options.push(list[i]);
     }
     if (options.length === 0) return null;
     options.sort(compareOpenSections);
@@ -1428,7 +2061,7 @@
 
   function syncElectiveLists(result) {
     var placed = {};
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (result.schedule[period]) placed[result.schedule[period].course] = true;
     }
     var received = [];
@@ -1451,12 +2084,14 @@
     return "";
   }
 
-  function applyManualOverride(result, coursesByPeriod, sections) {
+  function applyManualOverride(result, coursesByPeriod, sections, options) {
     if (!result || !result.student) return { ok: false, error: "Choose a student first." };
     if (!sections) return { ok: false, error: "Generate a schedule before saving a manual change." };
+    var settings = options || {};
+    var allowRuleExceptions = settings.allowRuleExceptions === true;
 
     var courses = [];
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       courses.push(String(readOverrideCourse(coursesByPeriod, period) || "").trim());
     }
     for (var p = 0; p < courses.length; p++) {
@@ -1466,29 +2101,37 @@
     }
 
     var families = {};
+    var duplicateFamilies = [];
     for (var f = 0; f < courses.length; f++) {
       var family = subjectFamily(courses[f]);
       if (families[family]) {
-        return {
-          ok: false,
-          error: "Duplicate schedule problem: " + courses[f] + " repeats the same subject as another period."
-        };
+        if (duplicateFamilies.indexOf(family) === -1) duplicateFamilies.push(family);
+        if (!allowRuleExceptions) {
+          return {
+            ok: false,
+            error: "Duplicate schedule problem: " + courses[f] + " repeats the same subject as another period."
+          };
+        }
       }
       families[family] = true;
     }
 
     var needed = requiredFamilies(result.student);
+    var missingRequired = [];
     for (var n = 0; n < needed.length; n++) {
       if (!families[needed[n]]) {
-        return { ok: false, error: "Cannot remove required class: " + needed[n] + "." };
+        missingRequired.push(needed[n]);
+        if (!allowRuleExceptions) {
+          return { ok: false, error: "Cannot remove required class: " + needed[n] + "." };
+        }
       }
     }
 
     var draft = cloneSections(sections);
-    for (var rel = 1; rel <= 7; rel++) releaseSeat(draft, result.schedule[rel]);
+    for (var rel = 1; rel <= getPeriodCount(); rel++) releaseSeat(draft, result.schedule[rel]);
 
     var newSchedule = {};
-    for (var place = 1; place <= 7; place++) {
+    for (var place = 1; place <= getPeriodCount(); place++) {
       var course = courses[place - 1];
       if (!draft[course] || draft[course].length === 0) {
         return { ok: false, error: course + " is not on the master schedule." };
@@ -1500,7 +2143,8 @@
       if (!offered) {
         return { ok: false, error: course + " is not offered in Period " + place + "." };
       }
-      var taken = takeSeat(draft, course, place);
+      var preferredSectionId = readOverrideCourse(settings.sectionIdsByPeriod, place);
+      var taken = takeSeat(draft, course, place, preferredSectionId);
       if (!taken) {
         return { ok: false, error: "No open seat in Period " + place + " for " + course + "." };
       }
@@ -1514,13 +2158,20 @@
     result.status = "scheduled";
     result.notes = [];
     result.reasons = [];
+    result.manualWarnings = [];
+    if (duplicateFamilies.length) {
+      result.manualWarnings.push("Duplicate subject families: " + duplicateFamilies.join(", ") + ".");
+    }
+    if (missingRequired.length) {
+      result.manualWarnings.push("Required subjects not present: " + missingRequired.join(", ") + ".");
+    }
     syncElectiveLists(result);
-    return { ok: true };
+    return { ok: true, warnings: result.manualWarnings.slice() };
   }
 
   function copySchedule(schedule) {
     var copy = {};
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       var item = schedule ? schedule[period] : null;
       copy[period] = item ? { course: item.course, teacher: item.teacher, sectionId: item.sectionId } : null;
     }
@@ -1528,7 +2179,7 @@
   }
 
   function scheduleHasCourse(schedule, course) {
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (schedule[period] && schedule[period].course === course) return true;
     }
     return false;
@@ -1536,7 +2187,7 @@
 
   function familiesUnique(schedule) {
     var seen = {};
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       if (!schedule[period]) continue;
       var family = subjectFamily(schedule[period].course);
       if (seen[family]) return false;
@@ -1584,10 +2235,11 @@
     return total;
   }
 
-  function choiceBlockReason(course, takenCourses, sections, heldCourses) {
+  function choiceBlockReason(course, takenCourses, sections, heldCourses, grade) {
     var taken = takenCourses || [];
     var held = {};
     for (var h = 0; h < (heldCourses || []).length; h++) held[heldCourses[h]] = true;
+    if (grade != null && !isConfiguredRequest(course, null, grade)) return "Not offered to grade " + grade;
     var family = subjectFamily(course);
     for (var i = 0; i < taken.length; i++) {
       if (taken[i] === course) return "Already picked";
@@ -1605,7 +2257,7 @@
 
   function periodBlockReason(course, period, student, proposed, sections, savedSchedule) {
     var others = [];
-    for (var p = 1; p <= 7; p++) {
+    for (var p = 1; p <= getPeriodCount(); p++) {
       if (p === Number(period)) continue;
       if (proposed && proposed[p]) others.push({ period: p, course: proposed[p] });
     }
@@ -1679,7 +2331,7 @@
   function canPlaceCourse(result, sections, period, course) {
     var schedule = result.schedule || {};
     if (schedule[period] && schedule[period].course === course) return false;
-    for (var p = 1; p <= 7; p++) {
+    for (var p = 1; p <= getPeriodCount(); p++) {
       if (p === Number(period)) continue;
       if (schedule[p] && subjectFamily(schedule[p].course) === subjectFamily(course)) return false;
     }
@@ -1765,7 +2417,7 @@
 
   function proposalNeedsFixes(result, proposal, sections) {
     if (!proposal) return result.complete === false;
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       var wanted = proposal[period] || "";
       var current = result.schedule[period] ? result.schedule[period].course : "";
       if (wanted === current) continue;
@@ -1807,7 +2459,7 @@
     for (var r = 0; r < rankings.length; r++) {
       var wanted = rankings[r];
       if (!wanted || scheduleHasCourse(result.schedule, wanted)) continue;
-      for (var period = 1; period <= 7; period++) {
+      for (var period = 1; period <= getPeriodCount(); period++) {
         if (!canPlaceCourse(result, sections, period, wanted)) continue;
         add({
           kind: "place",
@@ -1823,7 +2475,7 @@
     var missing = requiredCoursesForGrade(result.student);
     for (var m = 0; m < missing.length; m++) {
       if (scheduleHasFamily(result.schedule, subjectFamily(missing[m]))) continue;
-      for (var mp = 1; mp <= 7; mp++) {
+      for (var mp = 1; mp <= getPeriodCount(); mp++) {
         if (!canPlaceCourse(result, sections, mp, missing[m])) continue;
         add({
           kind: "place",
@@ -1836,7 +2488,7 @@
     }
 
     var backups = backupCourseList();
-    for (var ep = 1; ep <= 7; ep++) {
+    for (var ep = 1; ep <= getPeriodCount(); ep++) {
       if (result.schedule[ep]) continue;
       for (var bi = 0; bi < backups.length; bi++) {
         if (!canPlaceCourse(result, sections, ep, backups[bi])) continue;
@@ -1851,11 +2503,11 @@
     }
 
     if (proposal) {
-      for (var pp = 1; pp <= 7; pp++) {
+      for (var pp = 1; pp <= getPeriodCount(); pp++) {
         var asked = proposal[pp];
         if (!asked) continue;
         if (!periodBlockReason(asked, pp, result.student, proposal, sections, result.schedule)) continue;
-        for (var qq = 1; qq <= 7; qq++) {
+        for (var qq = 1; qq <= getPeriodCount(); qq++) {
           if (qq === pp) continue;
           if (!canPlaceCourse(result, sections, qq, asked)) continue;
           add({
@@ -1868,7 +2520,7 @@
         }
       }
       var holes = [];
-      for (var hole = 1; hole <= 7; hole++) {
+      for (var hole = 1; hole <= getPeriodCount(); hole++) {
         if (!proposal[hole] && result.schedule[hole]) holes.push(hole);
       }
       for (var h = 0; h < holes.length; h++) {
@@ -1885,8 +2537,8 @@
       }
     }
 
-    for (var a = 1; a <= 7; a++) {
-      for (var b = a + 1; b <= 7; b++) {
+    for (var a = 1; a <= getPeriodCount(); a++) {
+      for (var b = a + 1; b <= getPeriodCount(); b++) {
         if (!result.schedule[a] || !result.schedule[b]) continue;
         var protectedA = requiredFamilies(result.student).indexOf(subjectFamily(result.schedule[a].course)) !== -1;
         var protectedB = requiredFamilies(result.student).indexOf(subjectFamily(result.schedule[b].course)) !== -1;
@@ -1898,7 +2550,7 @@
           otherPeriod: b,
           label: "Swap Period " + a + " and Period " + b
         });
-        a = 8;
+        a = getPeriodCount() + 1;
         break;
       }
     }
@@ -1906,7 +2558,7 @@
     var flag = null;
     var clearPeriods = [];
     if (proposal) {
-      for (var c = 1; c <= 7; c++) {
+      for (var c = 1; c <= getPeriodCount(); c++) {
         if (!proposal[c] && result.schedule[c]) clearPeriods.push(c);
       }
     }
@@ -1936,15 +2588,8 @@
   }
 
   function allScheduleOptions() {
-    var options = [];
-    var grades = [6, 7, 8];
-    var subjects = ["Math", "ELA", "History", "Science", "PE"];
-    for (var g = 0; g < grades.length; g++) {
-      for (var s = 0; s < subjects.length; s++) {
-        options.push(grades[g] + " " + subjects[s]);
-      }
-    }
-    return options.concat(allRequestCourses);
+    var options = getCoreClassBank().map(function (course) { return course.name; }).concat(getRequestCourses());
+    return options.filter(function (course, index) { return options.indexOf(course) === index; });
   }
 
   function createScheduleHtml(result) {
@@ -1958,7 +2603,7 @@
     }
 
     var rows = "";
-    for (var period = 1; period <= 7; period++) {
+    for (var period = 1; period <= getPeriodCount(); period++) {
       var item = result.schedule ? result.schedule[period] : null;
       var course = item && item.course ? item.course : "Not scheduled";
       var teacher = item && item.teacher ? item.teacher : "—";
@@ -1984,13 +2629,16 @@
         }).join(", ")
       : "None";
 
-    var manual = result.manual
-      ? '<div class="note"><strong>Manual Override:</strong> This student\'s assigned schedule was manually adjusted.</div>'
-      : "";
-
     var reasonText = (result.notes || []).map(escapeHtml).join(" ");
     var partial = result.complete === false
       ? '<div class="warning"><strong>Partial schedule:</strong> This student is not fully scheduled. ' + reasonText + "</div>"
+      : "";
+    var manualEdit = result.manual
+      ? '<div class="warning"><strong>Manual schedule change:</strong> This edit updated the student schedule and section seat counts. It does not re-run or reconcile other students’ schedules; review related schedules, rosters, and exports.' +
+        ((result.manualWarnings || []).length
+          ? "<ul>" + result.manualWarnings.map(function (warning) { return "<li>" + escapeHtml(warning) + "</li>"; }).join("") + "</ul>"
+          : "") +
+        "</div>"
       : "";
 
     var titleExtra = (student.peWaiver ? " | PE Waiver Recorded" : "") +
@@ -2002,11 +2650,11 @@
       '<div class="schedule-title">' + escapeHtml(student.name) + " | Rising Grade " + escapeHtml(student.grade) + titleExtra + "</div>" +
       '<div style="padding:14px;">' +
       partial +
+      manualEdit +
       '<div class="small"><strong>Original Ranked Requests:</strong><br>' + rankingHtml + "</div>" +
       "<table><tr><th>Time</th><th>Assigned Class</th><th>Teacher</th></tr>" + rows + "</table>" +
       '<p class="small"><strong>Requested Courses Received:</strong> ' + received +
       "<br><strong>Requested Courses Not Placed:</strong> " + missed + "</p>" +
-      manual +
       fixHtml(result) +
       "</div></div>";
   }
@@ -2027,21 +2675,18 @@
     var list = results || [];
     var firstChoice = 0;
     var anyElective = 0;
-    var manualCount = 0;
     var partialCount = 0;
     for (var i = 0; i < list.length; i++) {
       var result = list[i];
-      if (result.manual) manualCount += 1;
       if (result.complete === false) partialCount += 1;
       var received = result.receivedElectives || [];
       if (received.some(function (entry) { return entry.rank === 1; })) firstChoice += 1;
       if (received.length > 0) anyElective += 1;
     }
-    var html = '<div class="grid grid-4">' +
+    var html = '<div class="grid grid-3">' +
       '<div class="stat"><strong>' + list.length + "</strong>Students Scheduled</div>" +
       '<div class="stat"><strong>' + firstChoice + "</strong>Received 1st Choice</div>" +
       '<div class="stat"><strong>' + anyElective + "</strong>Received Requested Course</div>" +
-      '<div class="stat"><strong>' + manualCount + "</strong>Manual Overrides</div>" +
       "</div>" +
       '<div class="success"><strong>' + escapeHtml(modeName || "Schedules") +
       ":</strong> Core classes were placed first, then PE if required, then electives.</div>";
@@ -2061,11 +2706,28 @@
     academicCompetitionCourses: academicCompetitionCourses,
     electiveCourses: electiveCourses,
     allRequestCourses: allRequestCourses,
+      assistantTeachers: ASSISTANT_TEACHERS,
+    getRequestCourses: getRequestCourses,
+    isRequestAvailableForGrade: isRequestAvailableForGrade,
+    getCoreClassBank: getCoreClassBank,
+    setCoreClassBank: setCoreClassBank,
+    getCustomCourses: getCustomCourses,
+    setCustomCourses: setCustomCourses,
+    getElectiveClassBank: getElectiveClassBank,
+    setElectiveClassBank: setElectiveClassBank,
+    getClassBankConfiguration: getClassBankConfiguration,
+    getSchoolRules: getSchoolRules,
+    getPeriodCount: getPeriodCount,
+    setSchoolRules: setSchoolRules,
+    createClassBankBackup: createClassBankBackup,
+    parseClassBankBackup: parseClassBankBackup,
+    restoreClassBankBackup: restoreClassBankBackup,
+    setClassBanks: setClassBanks,
     SCHEDULE_DEFAULTS: SCHEDULE_DEFAULTS,
-    assistantTeachers: ASSISTANT_TEACHERS,
     defaultTeacherNames: defaultTeacherNames,
     buildMasterSchedule: buildMasterSchedule,
     generateSchedules: generateSchedules,
+    buildMasterList: buildMasterList,
     buildStudentSchedule: buildStudentSchedule,
     createDemoStudents: createDemoStudents,
     parseStudentCsv: parseStudentCsv,

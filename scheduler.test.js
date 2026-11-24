@@ -1,10 +1,9 @@
-"use strict";
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ss = require("./scheduler.js");
+
 
 const CORE_SUBJECTS = ["Math", "ELA", "History", "Science"];
 const COMPETITION = new Set(ss.academicCompetitionCourses);
@@ -262,6 +261,13 @@ test("10, 100, and 500 students meet every hard constraint", () => {
   }
 });
 
+test("scheduler returns results for the 2,000-student preview capacity", () => {
+  const output = ss.generateSchedules(makeStudents(2000));
+  assert.equal(output.results.length, 2000);
+  assert.equal(Object.keys(output.results[0].schedule).length, ss.getPeriodCount());
+  assert.ok(output.results.every(result => result.student.name && result.schedule));
+});
+
 test("the same students always get the same schedule", () => {
   const students = makeStudents(100);
   const first = ss.generateSchedules(students);
@@ -429,6 +435,18 @@ test("CSV import reports bad rows and does not guess a course", () => {
   assert.ok(report.includes("Import problems"));
 });
 
+test("downloadable student CSV template header and sample row parse correctly", () => {
+  const parsed = ss.parseStudentCsv([
+    "Name,Grade,PE Waiver,Choice 1,Choice 2,Choice 3,Choice 4,Choice 5",
+    "Sample Student,6,No,,,,,"
+  ].join("\n"));
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.students.length, 1);
+  assert.equal(parsed.students[0].name, "Sample Student");
+  assert.equal(parsed.students[0].grade, 6);
+  assert.deepEqual(parsed.students[0].rankings, []);
+});
+
 test("the paste box accepts everyday wording and asks when a name is ambiguous", () => {
   function only(text) {
     const parsed = ss.parseStudentCsv(text);
@@ -513,7 +531,7 @@ test("the paste box accepts everyday wording and asks when a name is ambiguous",
   assert.deepEqual(ss.searchCourses("photo"), ["M/J Creative Photography 1"]);
 });
 
-test("the sample import on the page schedules three students", () => {
+test("the student import parser can still schedule valid input data", () => {
   const sample = [
     "Name,Grade,PE Waiver,Choice 1,Choice 2,Choice 3,Choice 4,Choice 5",
     'Student A,6,No,"M/J 2-D Studio Art 1","Info & Comm Tech 1","M/J Creative Writing 1","M/J Theatre 1","Spanish 1"',
@@ -799,5 +817,380 @@ test("the page loads the scheduler file and does not shuffle with Math.random", 
   assert.match(html, /<script src="scheduler\.js"><\/script>/);
   assert.equal(html.includes("Math.random"), false);
   assert.equal(scheduler.includes("Math.random"), false);
-  assert.match(html, /id="importMessage"/);
+  assert.match(html, /id="masterEditMessage"/);
+  assert.match(html, /allowRuleExceptions: true/);
+});
+
+test("class banks drive section configuration and Master List enrollment", () => {
+  const originalCore = ss.getCoreClassBank();
+  const originalElectives = ss.getElectiveClassBank();
+  const originalCustom = ss.getCustomCourses();
+  try {
+    const core = ss.getCoreClassBank();
+    const math = core.find(course => course.id === "core-6-math");
+    math.name = "Grade 6 Algebra";
+    math.periods = [1, 3];
+    math.capacity = 7;
+    math.family = "Math";
+    const savedCore = ss.setCoreClassBank(core);
+    assert.equal(savedCore.ok, true, savedCore.error);
+
+    const output = ss.generateSchedules([{
+      name: "Fictional Student",
+      grade: 6,
+      peWaiver: false,
+      rankings: []
+    }], ss.defaultTeacherNames());
+    const sections = output.sections["Grade 6 Algebra"];
+    assert.equal(sections.length, 4);
+    assert.ok(sections.every(section => [1, 3].includes(section.period)));
+    assert.equal(sections.reduce((total, section) => total + section.capacity, 0), 28);
+    assert.ok(Object.values(output.results[0].schedule).some(item => item && item.course === "Grade 6 Algebra"));
+
+    const master = ss.buildMasterList(output.results, output.sections);
+    assert.ok(master.some(period => period.sections.some(section =>
+      section.course === "Grade 6 Algebra" &&
+      section.students.some(student => student.name === "Fictional Student")
+    )));
+
+    const electives = ss.getElectiveClassBank();
+    const french = electives.find(course => course.name === "French 1");
+    french.periods = [2];
+    french.grades = [6];
+    french.capacity = 9;
+    const savedElectives = ss.setElectiveClassBank(electives);
+    assert.equal(savedElectives.ok, true, savedElectives.error);
+
+    const custom = ss.setCustomCourses(originalCustom.concat([{
+      id: "custom-test",
+      name: "Robotics Lab",
+      teacher: "Ms. Example",
+      periods: [7],
+      grades: [8],
+      capacity: 12,
+      category: "Elective"
+    }]));
+    assert.ok(custom.some(course => course.name === "Robotics Lab"));
+    assert.ok(ss.getRequestCourses().includes("Robotics Lab"));
+
+    const schedule = ss.buildMasterSchedule(ss.defaultTeacherNames());
+    assert.ok(schedule.sections["French 1"].some(section => section.period === 2 && section.capacity === 9));
+    assert.ok(schedule.sections["Robotics Lab"].some(section => section.period === 7 && section.capacity === 12));
+  } finally {
+    const restored = ss.setClassBanks({
+      coreClasses: originalCore,
+      electiveClasses: originalElectives
+    });
+    assert.equal(restored.ok, true, restored.error);
+    ss.setCustomCourses(originalCustom);
+  }
+});
+
+test("class-bank backups use a versioned envelope and reject malformed files", () => {
+  const configuration = {
+    coreClasses: ss.getCoreClassBank(),
+    electiveClasses: ss.getElectiveClassBank(),
+    customCourses: ss.getCustomCourses(),
+    schoolRules: ss.getSchoolRules()
+  };
+  const backup = ss.createClassBankBackup(configuration, "2026-11-22T12:00:00.000Z");
+  assert.equal(backup.format, "smartschedule-class-bank-backup");
+  assert.equal(backup.version, 3);
+  assert.equal(backup.exportedAt, "2026-11-22T12:00:00.000Z");
+  assert.deepEqual(backup.configuration, configuration);
+
+  const parsed = ss.parseClassBankBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.configuration, configuration);
+
+  assert.equal(ss.parseClassBankBackup("{").ok, false);
+  assert.equal(ss.parseClassBankBackup({ format: "other", version: 1 }).ok, false);
+  assert.equal(ss.parseClassBankBackup({
+    format: "smartschedule-class-bank-backup",
+    version: 4,
+    configuration
+  }).ok, false);
+  assert.equal(ss.parseClassBankBackup({
+    format: "smartschedule-class-bank-backup",
+    version: 1,
+    configuration: { coreClasses: [], electiveClasses: [] }
+  }).ok, false);
+
+  const legacy = ss.parseClassBankBackup({
+    format: "smartschedule-class-bank-backup",
+    version: 1,
+    configuration: {
+      coreClasses: configuration.coreClasses,
+      electiveClasses: configuration.electiveClasses,
+      customCourses: configuration.customCourses
+    }
+  });
+  assert.equal(legacy.ok, true);
+  assert.equal(legacy.configuration.schoolRules.lunchAfterPeriodByGrade[6], 4);
+
+  const previousVersion = ss.parseClassBankBackup({
+    format: "smartschedule-class-bank-backup",
+    version: 2,
+    configuration: {
+      coreClasses: configuration.coreClasses,
+      electiveClasses: configuration.electiveClasses,
+      customCourses: configuration.customCourses,
+      schoolRules: { lunchAfterPeriodByGrade: { 6: 3, 7: 4, 8: 5 } }
+    }
+  });
+  assert.equal(previousVersion.ok, true);
+  assert.equal(previousVersion.configuration.schoolRules.schoolName, "OGA");
+  assert.equal(previousVersion.configuration.schoolRules.lunchAfterPeriodByGrade[6], 3);
+});
+
+test("lunch rules validate, persist in config, and change generated schedule displays", () => {
+  const original = ss.getSchoolRules();
+  try {
+    const saved = ss.setSchoolRules({
+      schoolName: "Test Academy",
+      academicYear: "2027–2028",
+      lunchAfterPeriodByGrade: { 6: 2, 7: 3, 8: 6 }
+    });
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(ss.getSchoolRules().schoolName, "Test Academy");
+    assert.equal(ss.getSchoolRules().academicYear, "2027–2028");
+    assert.equal(ss.getLunchAfterPeriod(6), 2);
+    assert.equal(ss.getLunchAfterPeriod(7), 3);
+    assert.equal(ss.getLunchAfterPeriod(8), 6);
+    assert.deepEqual(
+      ss.getClassBankConfiguration().schoolRules.lunchAfterPeriodByGrade,
+      { 6: 2, 7: 3, 8: 6 }
+    );
+
+    const student = { name: "Lunch Rule Student", grade: 6, peWaiver: false, rankings: [] };
+    const result = ss.generateSchedules([student]).results[0];
+    const html = ss.createScheduleHtml(result);
+    assert.match(html, /Lunch Break After Period 2/);
+
+    const invalid = ss.setSchoolRules({ lunchAfterPeriodByGrade: { 6: 7, 7: 3, 8: 6 } });
+    assert.equal(invalid.ok, false);
+    assert.equal(ss.getLunchAfterPeriod(6), 2);
+    assert.equal(ss.getSchoolRules().schoolName, "Test Academy");
+  } finally {
+    assert.equal(ss.setSchoolRules(original).ok, true);
+  }
+});
+
+test("class-bank restore accepts a complete setup and rolls back conflicting custom classes", () => {
+  const original = ss.getClassBankConfiguration();
+  try {
+    const incoming = {
+      coreClasses: original.coreClasses.map(course => ({ ...course })),
+      electiveClasses: original.electiveClasses.map(course => ({ ...course })),
+      customCourses: []
+    };
+    incoming.schoolRules = {
+      schoolName: "North High",
+      academicYear: "2027–2028",
+      lunchAfterPeriodByGrade: { 6: 3, 7: 2, 8: 6 }
+    };
+    incoming.coreClasses.find(course => course.id === "core-6-math").name = "French 1";
+    incoming.electiveClasses.find(course => course.name === "French 1").name = "French Foundations";
+
+    const restored = ss.restoreClassBankBackup(ss.createClassBankBackup(incoming, "2026-11-22T12:00:00.000Z"));
+    assert.equal(restored.ok, true, restored.error);
+    assert.equal(
+      restored.configuration.coreClasses.find(course => course.id === "core-6-math").name,
+      "French 1"
+    );
+    assert.ok(restored.configuration.electiveClasses.some(course => course.name === "French Foundations"));
+    assert.equal(ss.getLunchAfterPeriod(6), 3);
+    assert.equal(ss.getSchoolRules().schoolName, "North High");
+
+    const invalid = {
+      coreClasses: original.coreClasses,
+      electiveClasses: original.electiveClasses,
+      customCourses: [{
+        id: "custom-conflict",
+        name: "French 1",
+        teacher: "Ms. Example",
+        periods: [1],
+        grades: [6],
+        capacity: 12,
+        category: "Elective"
+      }]
+    };
+    const rejected = ss.restoreClassBankBackup(ss.createClassBankBackup(invalid));
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.error, /current setup was kept/);
+    assert.equal(
+      ss.getCoreClassBank().find(course => course.id === "core-6-math").name,
+      "French 1"
+    );
+    assert.equal(ss.getLunchAfterPeriod(6), 3);
+    assert.equal(ss.getSchoolRules().schoolName, "North High");
+    assert.equal(ss.getCustomCourses().length, original.customCourses.length);
+  } finally {
+    const restored = ss.setClassBanks(original);
+    assert.equal(restored.ok, true, restored.error);
+    ss.setCustomCourses(original.customCourses);
+  }
+});
+
+test("the page has school setup, file import, banks, and a period master list", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="core-bank"/);
+  assert.match(html, /id="elective-bank"/);
+  assert.match(html, /id="setup-backup"/);
+  assert.match(html, /data-testid="input-school-name"/);
+  assert.match(html, /data-testid="input-academic-year"/);
+  assert.match(html, /data-testid="button-export-class-setup"/);
+  assert.match(html, /data-testid="input-restore-class-setup"/);
+  assert.match(html, /data-testid="select-lunch-grade-6"/);
+  assert.match(html, /data-testid="select-period-count"/);
+  assert.match(html, /data-testid="input-student-request-csv"/);
+  assert.match(html, /2,000 students per import session/);
+  assert.match(html, /Skyward-specific column mapping still needs a real sample export/);
+  assert.match(html, /This backup does not include student names, requests, or schedules/);
+  assert.match(html, /id="master-list"/);
+  assert.match(html, /class='master-student-chip'/);
+  assert.match(html, /class='master-move-here'/);
+  assert.match(html, /Manual changes update schedule data/);
+  assert.doesNotMatch(html, /id="editor"/);
+  assert.doesNotMatch(html, /Manual Schedule Override/);
+  assert.doesNotMatch(html, /id="courseList"/);
+  assert.doesNotMatch(html, /href="#roster"/);
+  assert.match(html, /href="#import"/);
+  assert.doesNotMatch(html, /id="roster"/);
+  assert.match(html, /id="import"/);
+  assert.doesNotMatch(html, /id="bulkInput"/);
+  assert.doesNotMatch(html, /<h2>Add a Student<\/h2>/);
+  assert.doesNotMatch(html, /<h2>Paste a List<\/h2>/);
+});
+
+test("Master List moves allow warned rule exceptions and keep section capacity exact", () => {
+  const output = ss.generateSchedules([{
+    name: "Manual Move Student",
+    grade: 6,
+    peWaiver: false,
+    rankings: []
+  }]);
+  const result = output.results[0];
+  let elaPeriod = 0;
+  for (let period = 1; period <= 7; period++) {
+    if (result.schedule[period].course === "6 ELA") elaPeriod = period;
+  }
+  assert.ok(elaPeriod > 0);
+  const oldEla = findSection(output.sections, result.schedule[elaPeriod].sectionId);
+  const targetMath = output.sections["6 Math"].find(section =>
+    section.period === elaPeriod && section.seats > 0
+  );
+  assert.ok(targetMath);
+  const oldElaSeats = oldEla.seats;
+  const targetMathSeats = targetMath.seats;
+  const coursesByPeriod = {};
+  const sectionIdsByPeriod = {};
+  for (let period = 1; period <= 7; period++) {
+    coursesByPeriod[period] = result.schedule[period].course;
+    sectionIdsByPeriod[period] = result.schedule[period].sectionId;
+  }
+  coursesByPeriod[elaPeriod] = "6 Math";
+  sectionIdsByPeriod[elaPeriod] = targetMath.id;
+
+  const outcome = ss.applyManualOverride(result, coursesByPeriod, output.sections, {
+    allowRuleExceptions: true,
+    sectionIdsByPeriod
+  });
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(result.schedule[elaPeriod].course, "6 Math");
+  assert.equal(result.schedule[elaPeriod].sectionId, targetMath.id);
+  assert.deepEqual(result.manualWarnings, [
+    "Duplicate subject families: Math.",
+    "Required subjects not present: ELA."
+  ]);
+  assert.equal(oldEla.seats, oldElaSeats + 1);
+  assert.equal(targetMath.seats, targetMathSeats - 1);
+  const scheduleHtml = ss.createScheduleHtml(result);
+  assert.match(scheduleHtml, /Manual schedule change/);
+  assert.match(scheduleHtml, /reconcile other students/);
+  assert.match(scheduleHtml, /Required subjects not present: ELA/);
+});
+
+test("Master List admin exceptions still reject a full target section without changing seats", () => {
+  const output = ss.generateSchedules([{
+    name: "Full Section Student",
+    grade: 6,
+    peWaiver: false,
+    rankings: []
+  }]);
+  const result = output.results[0];
+  let elaPeriod = 0;
+  for (let period = 1; period <= 7; period++) {
+    if (result.schedule[period].course === "6 ELA") elaPeriod = period;
+  }
+  const mathSection = output.sections["6 Math"].find(section => section.period === elaPeriod);
+  const beforeSchedule = JSON.stringify(result.schedule);
+  const beforeSeats = snapshotSeats(output.sections);
+  mathSection.seats = 0;
+  const seatsWithFullTarget = snapshotSeats(output.sections);
+  const coursesByPeriod = {};
+  const sectionIdsByPeriod = {};
+  for (let period = 1; period <= 7; period++) {
+    coursesByPeriod[period] = result.schedule[period].course;
+    sectionIdsByPeriod[period] = result.schedule[period].sectionId;
+  }
+  coursesByPeriod[elaPeriod] = "6 Math";
+  sectionIdsByPeriod[elaPeriod] = mathSection.id;
+
+  const outcome = ss.applyManualOverride(result, coursesByPeriod, output.sections, {
+    allowRuleExceptions: true,
+    sectionIdsByPeriod
+  });
+  assert.equal(outcome.ok, false);
+  assert.match(outcome.error, /No open seat in Period/);
+  assert.equal(JSON.stringify(result.schedule), beforeSchedule);
+  assert.deepEqual(snapshotSeats(output.sections), seatsWithFullTarget);
+  assert.notDeepEqual(seatsWithFullTarget, beforeSeats);
+});
+
+test("school period count changes schedule length and supports configured eighth-period classes", () => {
+  const original = ss.getClassBankConfiguration();
+  try {
+    const sixPeriodRules = { ...original.schoolRules, periodCount: 6 };
+    assert.equal(ss.setSchoolRules(sixPeriodRules).ok, true);
+    assert.equal(ss.getPeriodCount(), 6);
+    const sixPeriod = ss.generateSchedules([{
+      name: "Six Period Student",
+      grade: 6,
+      peWaiver: false,
+      rankings: []
+    }]);
+    assert.equal(Object.keys(sixPeriod.results[0].schedule).length, 6);
+    assert.equal(ss.buildMasterList(sixPeriod.results, sixPeriod.sections).length, 6);
+    assert.match(ss.createScheduleHtml(sixPeriod.results[0]), /Period 6/);
+    assert.doesNotMatch(ss.createScheduleHtml(sixPeriod.results[0]), /Period 7/);
+
+    const eightPeriodRules = {
+      ...original.schoolRules,
+      periodCount: 8,
+      lunchAfterPeriodByGrade: { 6: 4, 7: 5, 8: 5 }
+    };
+    assert.equal(ss.setSchoolRules(eightPeriodRules).ok, true);
+    const customCourses = (original.customCourses || []).concat([{
+      name: "Period Eight Lab",
+      teacher: "Ms. Period",
+      periods: [8],
+      grades: [6],
+      capacity: 24
+    }]);
+    ss.setCustomCourses(customCourses);
+    const eightPeriod = ss.generateSchedules([{
+      name: "Eight Period Student",
+      grade: 6,
+      peWaiver: false,
+      rankings: ["Period Eight Lab"]
+    }]);
+    assert.equal(ss.getPeriodCount(), 8);
+    assert.equal(eightPeriod.results[0].schedule[8].course, "Period Eight Lab");
+    assert.equal(ss.buildMasterList(eightPeriod.results, eightPeriod.sections).length, 8);
+    assert.match(ss.createScheduleHtml(eightPeriod.results[0]), /Period 8/);
+    assert.equal(ss.createClassBankBackup().configuration.schoolRules.periodCount, 8);
+  } finally {
+    assert.equal(ss.setClassBanks(original).ok, true);
+  }
 });
