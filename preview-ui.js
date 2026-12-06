@@ -123,15 +123,21 @@
     return reason;
   }
 
+  function maxRankedPicks() {
+    var rules = catalog.electiveAssignment;
+    return rules && rules.maxRankedPicks ? rules.maxRankedPicks : 5;
+  }
+
   function addRanking(rankings, courseId, sections) {
     var current = (rankings || []).slice();
+    var limit = maxRankedPicks();
     if (!courseId || !byId[courseId]) {
       return { ok: false, error: "Choose a class from the list.", rankings: current };
     }
-    if (current.length >= 5) {
+    if (current.length >= limit) {
       return {
         ok: false,
-        error: "You already have 5 classes. Remove one to add a different class.",
+        error: "You already have " + limit + " classes. Remove one to add a different class.",
         rankings: current
       };
     }
@@ -171,7 +177,9 @@
   }
 
   function electiveSlots(peWaiver) {
-    return peWaiver ? 3 : 2;
+    var waiver = catalog.peWaiver || {};
+    if (peWaiver) return waiver.electiveSlotsWhenWaived != null ? waiver.electiveSlotsWhenWaived : 3;
+    return waiver.electiveSlotsWithPe != null ? waiver.electiveSlotsWithPe : 2;
   }
 
   function electiveSentence(peWaiver) {

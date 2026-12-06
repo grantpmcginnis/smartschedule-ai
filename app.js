@@ -56,6 +56,11 @@
     return SmartSchedule.escapeHtml(value);
   }
 
+  function maxPicks() {
+    var rules = SCHOOL_CATALOG.electiveAssignment;
+    return rules && rules.maxRankedPicks ? rules.maxRankedPicks : 5;
+  }
+
   function activeDraft() {
     return state.wizard === "roster" ? state.rosterDraft : state.draft;
   }
@@ -125,7 +130,7 @@
       "<p class='lede'>Your school told you to do this here. If you don't, you may get a random schedule.</p>" +
       '<ol class="todo">' +
       "<li><strong>Your name and grade</strong><span>And whether you take PE.</span></li>" +
-      "<li><strong>Up to 5 electives</strong><span>Put your favorite first.</span></li>" +
+      "<li><strong>Up to " + maxPicks() + " electives</strong><span>Put your favorite first.</span></li>" +
       "<li><strong>Check your list</strong><span>Then look at a practice schedule.</span></li>" +
       "</ol>" +
       '<button type="button" class="btn btn-primary" data-action="start">Start my course request</button>' +
@@ -189,7 +194,7 @@
   function courseCard(course, rankings) {
     var onList = rankings.indexOf(course.id) !== -1;
     var reason = "";
-    if (!onList && rankings.length >= 5) reason = "You already have 5 classes";
+    if (!onList && rankings.length >= maxPicks()) reason = "You already have " + maxPicks() + " classes";
     else if (!onList) reason = SmartSchedule.choiceBlockReason(course.id, rankings, state.sections);
     var plain = reason ? PreviewUI.plainBlockReason(reason) : "";
     var about = PreviewUI.aboutLines(course).map(function (line) {
@@ -229,7 +234,7 @@
     var draft = activeDraft();
     var staff = state.wizard === "roster";
     var count = draft.rankings.length;
-    var dockLabel = (staff ? "Review this student" : "Review my list") + " (" + count + " of 5)";
+    var dockLabel = (staff ? "Review this student" : "Review my list") + " (" + count + " of " + maxPicks() + ")";
     return wrap(
       progress(2) +
       "<h1>" + (staff ? "Pick electives" : "Pick your electives") + "</h1>" +

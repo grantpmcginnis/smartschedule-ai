@@ -32,7 +32,7 @@
     <div id="staffTools" class="wrap wide" hidden>
       <p class="staff-flag">School staff</p>
       <h1>School setup</h1>
-      <p class="help">Students use Student page. These settings start from school-data.js. Teacher names are placeholders.</p>
+      <p class="help">Students use Student page. These settings start from schools/oga.js. Teacher names are placeholders.</p>
       <nav class="steps" aria-label="Staff sections">
         <a href="#school-rules">Rules</a>
         <a href="#core-bank">Core classes</a>
@@ -66,14 +66,14 @@
       </section>
       <section id="core-bank">
         <h2>Core classes</h2>
-        <p class="help">Each class has two placeholder teachers so two sections can meet at once. Edit the first name here. The second name stays in school-data.js.</p>
+        <p class="help">Each class has two placeholder teachers so two sections can meet at once. Edit the first name here. The second name stays in schools/oga.js.</p>
         <div id="coreBankMessage"></div>
         <div id="coreBankTable" class="table-scroll"></div>
         <button type="button" class="btn btn-secondary" id="saveCoreBankButton">Save core classes</button>
       </section>
       <section id="elective-bank">
         <h2>Electives</h2>
-        <p class="help">Japanese I stays in this list and is hidden from student picks until offeredThisYear is turned on in school-data.js.</p>
+        <p class="help">Japanese I stays in this list and is hidden from student picks until offeredThisYear is turned on in schools/oga.js.</p>
         <div id="electiveBankMessage"></div>
         <div id="electiveBankTable" class="table-scroll"></div>
         <button type="button" class="btn btn-secondary" id="saveElectiveBankButton">Save electives</button>
@@ -106,6 +106,9 @@
 </div>
 <div id="live" class="visually-hidden" aria-live="polite"></div>
 <noscript><p class="wrap">This page needs JavaScript. It runs in your browser and does not send your name anywhere.</p></noscript>
+<script src="schools/oga.js"></script>
+<script src="school-validate.js"></script>
+<script src="draft-provider.js"></script>
 <script src="school-data.js"></script>
 <script src="scheduler.js"></script>
 <script src="preview-ui.js"></script>
