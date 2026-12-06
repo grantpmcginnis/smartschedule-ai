@@ -30,14 +30,14 @@
     if (name) sampleNameSet[name] = true;
   }
   [6, 7, 8].forEach(function (grade) {
-    Object.keys(catalog.sampleTeachers.grades[grade]).forEach(function (subject) {
-      var row = catalog.sampleTeachers.grades[grade][subject];
+    Object.keys(catalog.placeholderTeachers.core[grade]).forEach(function (subject) {
+      var row = catalog.placeholderTeachers.core[grade][subject];
       rememberSample(row.primary);
       rememberSample(row.assistant);
     });
   });
   catalog.courses.forEach(function (course) {
-    rememberSample(course.sampleTeacher);
+    rememberSample(course.placeholderTeacher || course.sampleTeacher);
   });
 
   var overrideGroups = [
@@ -73,7 +73,8 @@
     if (!course) return lines;
     if (course.displayName !== course.id) lines.push("Course list name: " + course.id);
     lines.push(course.description ? course.description : catalog.missingDescription);
-    if (course.sampleTeacher) lines.push("Sample teacher: " + course.sampleTeacher);
+    var teacherName = course.placeholderTeacher || course.sampleTeacher;
+    if (teacherName) lines.push("Placeholder teacher: " + teacherName);
     if (course.publicNote) lines.push(course.publicNote);
     if (course.level >= 2 || course.competition) {
       lines.push("This is not used to fill an empty period. Add it to your list if you want it.");
@@ -88,7 +89,7 @@
       course.displayName,
       course.id,
       course.group,
-      course.sampleTeacher,
+      course.placeholderTeacher || course.sampleTeacher,
       course.publicNote,
       statusLine(course)
     ].join(" ").toLowerCase();
@@ -105,6 +106,7 @@
         return { id: group.id, label: group.label, intro: group.intro, courses: [] };
       }
       var courses = catalog.courses.filter(function (course) {
+        if (course.offeredThisYear === false) return false;
         return course.group === group.id && matchesQuery(course, query);
       });
       return { id: group.id, label: group.label, intro: group.intro, courses: courses };
@@ -180,18 +182,19 @@
   function teacherHint(courseId) {
     var match = /^([678]) (Math|ELA|History|Science|PE)$/.exec(courseId || "");
     if (match) {
-      var row = catalog.sampleTeachers.grades[Number(match[1])][match[2]];
-      return "Sample teachers: " + row.primary + " or " + row.assistant;
+      var row = catalog.placeholderTeachers.core[Number(match[1])][match[2]];
+      return "Placeholder teachers: " + row.primary + " or " + row.assistant;
     }
     var found = byId[courseId];
-    if (found && found.sampleTeacher) return "Sample teacher: " + found.sampleTeacher;
+    var teacherName = found && (found.placeholderTeacher || found.sampleTeacher);
+    if (teacherName) return "Placeholder teacher: " + teacherName;
     return "";
   }
 
   function labelTeacher(name) {
     var trimmed = String(name || "").trim();
     if (!trimmed) return "";
-    if (sampleNameSet[trimmed]) return "Sample teacher: " + trimmed;
+    if (sampleNameSet[trimmed]) return "Placeholder teacher: " + trimmed;
     return "Teacher: " + trimmed;
   }
 
@@ -281,7 +284,8 @@
     var student = result && result.student ? result.student : {};
     var lunchAfter = engine.getLunchAfterPeriod(student.grade);
     var rows = [];
-    for (var period = 1; period <= 7; period++) {
+    var periodCount = engine.getPeriodCount ? engine.getPeriodCount() : 7;
+    for (var period = 1; period <= periodCount; period++) {
       var item = result && result.schedule ? result.schedule[period] : null;
       rows.push({
         type: "class",
@@ -332,8 +336,8 @@
     var names = {};
     [6, 7, 8].forEach(function (grade) {
       names[grade] = {};
-      Object.keys(catalog.sampleTeachers.grades[grade]).forEach(function (subject) {
-        names[grade][subject] = catalog.sampleTeachers.grades[grade][subject].primary;
+      Object.keys(catalog.placeholderTeachers.core[grade]).forEach(function (subject) {
+        names[grade][subject] = catalog.placeholderTeachers.core[grade][subject].primary;
       });
     });
     return names;

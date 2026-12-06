@@ -71,7 +71,7 @@
       ["Math", "ELA", "History", "Science", "PE"].forEach(function (subject) {
         var typed = state.teachers[grade] && state.teachers[grade][subject];
         var value = String(typed == null ? "" : typed).trim();
-        names[grade][subject] = value || SCHOOL_CATALOG.sampleTeachers.grades[grade][subject].primary;
+        names[grade][subject] = value || SCHOOL_CATALOG.placeholderTeachers.core[grade][subject].primary;
       });
     });
     return names;
@@ -312,25 +312,25 @@
         (grade === active ? "true" : "false") + '">' + grade + "th grade</button>";
     }).join("");
     var fields = ["Math", "ELA", "History", "Science", "PE"].map(function (subject) {
-      var row = SCHOOL_CATALOG.sampleTeachers.grades[active][subject];
+      var row = SCHOOL_CATALOG.placeholderTeachers.core[active][subject];
       var value = state.teachers[active][subject];
       var sample = String(value).trim() === row.primary;
       var label = active + "th grade " + SCHOOL_CATALOG.subjectLabels[subject];
       return '<label for="teacher-' + active + "-" + subject + '">' + esc(label) +
-        (sample ? ' <span class="tag">Sample name</span>' : "") + "</label>" +
+        (sample ? ' <span class="tag">Placeholder</span>' : "") + "</label>" +
         '<input id="teacher-' + active + "-" + subject + '" data-teacher-grade="' + active + '" data-teacher-subject="' + subject + '" value="' + esc(value) + '">' +
-        "<p class='help'>Second sample teacher: " + esc(row.assistant) + ".</p>";
+        "<p class='help'>Second placeholder teacher: " + esc(row.assistant) + ".</p>";
     }).join("");
     var electiveList = SCHOOL_CATALOG.courses.map(function (course) {
-      return "<li>" + esc(course.displayName) + " — sample teacher " + esc(course.sampleTeacher) + "</li>";
+      return "<li>" + esc(course.displayName) + " — placeholder teacher " + esc(course.placeholderTeacher || course.sampleTeacher) + "</li>";
     }).join("");
     var missing = SCHOOL_CATALOG.missing.map(function (item) {
       return "<li>" + esc(item) + "</li>";
     }).join("");
     return '<div class="wrap">' + stepper("setup") +
       "<h1>Class setup</h1>" +
-      '<div class="msg msg-note"><strong>These are sample names, not real OGA teachers.</strong> Class descriptions are blank because the teacher booklet could not be loaded.</div>' +
-      "<p class='help'>Students do not see this screen. Each core class has a second sample teacher so two sections can meet at once.</p>" +
+      '<div class="msg msg-note"><strong>These are placeholder names, not real teachers.</strong> Class descriptions are blank because the teacher booklet could not be loaded.</div>' +
+      "<p class='help'>Students do not see this screen. Each core class has a second placeholder teacher so two sections can meet at once.</p>" +
       '<div class="chips" role="group" aria-label="Grade">' + tabs + "</div>" +
       fields +
       '<button type="button" class="btn btn-primary" data-action="admin-step" data-step="roster">Continue to students</button>' +
@@ -378,7 +378,7 @@
       "<p class='lede'>" + (count ? count + (count === 1 ? " student is" : " students are") + " ready." : "Add the students you want to schedule.") + "</p>" +
       '<button type="button" class="' + addClass + '" data-action="add-student">' + (count ? "Add another student" : "Add a student") + "</button>" +
       "<details class='paste'" + pasteOpen + "><summary>Paste a list</summary>" +
-      "<p class='help'>One student per line. Example: Ava Brooks 7th no span one art 1. The text already in the box is only an example. If a short name matches more than one class, you get buttons. Nothing is guessed.</p>" +
+      "<p class='help'>One student per line. Example: Demo Student 7th no span one art 1. The text already in the box is only an example. If a short name matches more than one class, you get buttons. Nothing is guessed.</p>" +
       '<label for="bulkInput">Student list</label><textarea id="bulkInput">' + esc(state.bulkText) + "</textarea>" +
       '<button type="button" class="btn btn-secondary" data-action="paste">Add pasted students</button>' +
       '<div id="importHost"></div><div id="questionMount">' + renderQuestions() + "</div></details>" +
@@ -484,12 +484,9 @@
       if (state.step === "review") return renderReview();
       if (state.step === "schedule" && state.wizard === "student") return renderSchedule();
     }
-    if (state.mode === "admin") {
-      if (state.adminStep === "setup") return renderSetup();
-      if (state.adminStep === "results") return renderResults();
-      if (state.adminStep === "detail") return renderDetail();
-      return renderRoster();
-    }
+  if (state.mode === "admin") {
+    return "<div class='wrap'><p class='lede'>Set the day, the classes, and the requests below. Students use Student page.</p></div>";
+  }
     return renderHome();
   }
 
@@ -531,6 +528,8 @@
     document.getElementById("modeToggle").textContent = staff ? "Student page" : "School staff";
     document.getElementById("sideRole").textContent = staff ? "School staff" : "Middle school";
     document.getElementById("sideGrades").textContent = staff ? "Staff tools" : "Grades 6–8";
+    var staffTools = document.getElementById("staffTools");
+    if (staffTools) staffTools.hidden = !staff;
     document.getElementById("app").innerHTML = renderCurrent();
     var host = document.getElementById("importHost");
     var message = document.getElementById("importMessage");

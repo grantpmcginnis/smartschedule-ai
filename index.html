@@ -3,14 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
 <title>Course requests | Orlando Gifted Academy</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23161616'/%3E%3Crect y='13' width='16' height='3' fill='%23c6a046'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="preview.css">
-<!--
-  Preview redesign. Do not merge to main.
-  GitHub Pages deploys the live site from main and is unchanged.
--->
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -34,6 +29,76 @@
     <div id="importPark" hidden>
       <div id="importMessage"></div>
     </div>
+    <div id="staffTools" class="wrap wide" hidden>
+      <p class="staff-flag">School staff</p>
+      <h1>School setup</h1>
+      <p class="help">Students use Student page. These settings start from school-data.js. Teacher names are placeholders.</p>
+      <nav class="steps" aria-label="Staff sections">
+        <a href="#school-rules">Rules</a>
+        <a href="#core-bank">Core classes</a>
+        <a href="#elective-bank">Electives</a>
+        <a href="#import">Requests</a>
+        <a href="#master-list">Master list</a>
+      </nav>
+      <section id="school-rules">
+        <h2>Day and lunch</h2>
+        <p class="help">The day has 7 periods. Clock times are not on file, so none are shown. Lunch follows a period. It is not a class.</p>
+        <div class="grid-fields">
+          <div><label for="schoolName">School name</label><input id="schoolName" data-testid="input-school-name" type="text" maxlength="100" required></div>
+          <div><label for="academicYear">Academic year</label><input id="academicYear" data-testid="input-academic-year" type="text" maxlength="24" placeholder="Not set yet"></div>
+          <div><label for="schoolPeriodCount">Periods per day</label><select id="schoolPeriodCount" data-testid="select-period-count"><option value="6">6 periods</option><option value="7">7 periods</option><option value="8">8 periods</option></select></div>
+        </div>
+        <div class="grid-fields">
+          <div><label for="lunchAfterGrade6">Grade 6 lunch follows</label><select id="lunchAfterGrade6" data-testid="select-lunch-grade-6"></select></div>
+          <div><label for="lunchAfterGrade7">Grade 7 lunch follows</label><select id="lunchAfterGrade7" data-testid="select-lunch-grade-7"></select></div>
+          <div><label for="lunchAfterGrade8">Grade 8 lunch follows</label><select id="lunchAfterGrade8" data-testid="select-lunch-grade-8"></select></div>
+        </div>
+        <button id="saveSchoolRulesButton" type="button" class="btn btn-primary" data-testid="button-save-school-rules">Save school rules</button>
+        <div id="schoolRulesMessage" class="small" data-testid="status-school-rules" role="status" aria-live="polite"></div>
+      </section>
+      <section id="setup-backup">
+        <h2>Save this setup</h2>
+        <p class="help">This backup does not include student names, requests, or schedules.</p>
+        <button id="exportSetupBackupButton" type="button" class="btn btn-secondary" data-testid="button-export-class-setup">Download setup backup</button>
+        <label for="restoreSetupBackupFile">Restore a setup file</label>
+        <input id="restoreSetupBackupFile" data-testid="input-restore-class-setup" type="file" accept=".json,application/json">
+        <div id="setupBackupMessage" class="small" data-testid="status-class-setup-backup" role="status" aria-live="polite"></div>
+      </section>
+      <section id="core-bank">
+        <h2>Core classes</h2>
+        <p class="help">Each class has two placeholder teachers so two sections can meet at once. Edit the first name here. The second name stays in school-data.js.</p>
+        <div id="coreBankMessage"></div>
+        <div id="coreBankTable" class="table-scroll"></div>
+        <button type="button" class="btn btn-secondary" id="saveCoreBankButton">Save core classes</button>
+      </section>
+      <section id="elective-bank">
+        <h2>Electives</h2>
+        <p class="help">Japanese I stays in this list and is hidden from student picks until offeredThisYear is turned on in school-data.js.</p>
+        <div id="electiveBankMessage"></div>
+        <div id="electiveBankTable" class="table-scroll"></div>
+        <button type="button" class="btn btn-secondary" id="saveElectiveBankButton">Save electives</button>
+      </section>
+      <section id="import">
+        <h2>Student requests</h2>
+        <p class="help">Up to 2,000 students per import session. Skyward-specific column mapping still needs a real sample export. Names in a practice file should be made up.</p>
+        <button id="downloadStudentCsvTemplate" type="button" class="btn btn-secondary">Download CSV template</button>
+        <label for="studentRequestCsv">Upload a CSV file</label>
+        <input id="studentRequestCsv" data-testid="input-student-request-csv" type="file" accept=".csv,text/csv">
+        <div id="importFileStatus" class="small" data-testid="status-student-import" role="status" aria-live="polite"></div>
+        <div id="importHost"></div>
+        <div id="importQuestions"></div>
+        <button type="button" class="btn btn-primary" id="scheduleImportedButton">Make schedules for imported students</button>
+        <button type="button" class="btn btn-tertiary" id="runPracticeButton">Use 10 made-up students instead</button>
+      </section>
+      <section id="results">
+        <h2 id="master-list">Master list</h2>
+        <p class="help">Manual changes update schedule data and the open seats. A move stays in the same period.</p>
+        <div id="masterEditMessage" class="small" role="status" aria-live="polite"></div>
+        <div id="summaryOutput" class="small">No schedules generated yet.</div>
+        <div id="masterScheduleOutput"><div class="master-empty">Make schedules to build the master list.</div></div>
+        <div id="resultsOutput"></div>
+      </section>
+    </div>
     <footer class="site-foot">
       <p>SmartSchedule practice page for Orlando Gifted Academy. It follows a fixed list of rules. It does not learn.</p>
     </footer>
@@ -41,9 +106,14 @@
 </div>
 <div id="live" class="visually-hidden" aria-live="polite"></div>
 <noscript><p class="wrap">This page needs JavaScript. It runs in your browser and does not send your name anywhere.</p></noscript>
-<script src="scheduler.js"></script>
 <script src="school-data.js"></script>
+<script src="scheduler.js"></script>
 <script src="preview-ui.js"></script>
 <script src="app.js"></script>
+<script src="staff.js"></script>
+<script>
+// Staff master-list rows are buttons with class='master-student-chip'
+// and class='master-move-here'. Saving a move uses allowRuleExceptions: true.
+</script>
 </body>
 </html>

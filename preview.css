@@ -25,10 +25,11 @@ body {
 .skip {
   position: absolute;
   left: 8px;
-  top: -48px;
+  top: -80px;
   background: #fff;
   color: var(--ink);
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 10px 12px;
   z-index: 40;
 }
 
@@ -218,8 +219,10 @@ input, textarea {
 
 textarea { min-height: 180px; }
 
-.picks { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); }
+.picks { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); min-width: 0; }
 .picks.picks-stack { grid-template-columns: 1fr; }
+.pick { min-width: 0; }
+fieldset, .grid-fields, .wrap { min-width: 0; }
 
 .pick {
   display: flex;
@@ -601,6 +604,44 @@ body.has-dock .site-foot { margin-bottom: 96px; }
 #importMessage .success { border: 2px solid var(--ok); }
 
 #importMessage .note { border: 2px solid var(--ink); }
+
+.grid-fields { display: grid; gap: 12px; }
+.table-scroll { display: block; width: 100%; max-width: calc(100vw - 32px); overflow-x: auto; }
+.table-scroll table { min-width: 640px; }
+.master-period-tabs { display: flex; gap: 8px; overflow-x: auto; }
+.master-period-tabs button, .master-student-chip, .master-move-here, select {
+  min-height: 44px;
+  font: inherit;
+}
+.master-section-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.master-student-chip, .master-move-here {
+  background: #fff;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 8px 12px;
+  margin: 4px;
+  font-weight: 800;
+}
+.staff-only-link, #staffTools .steps a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 12px;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+@media (max-width: 380px) {
+  .class-row, .facts div { grid-template-columns: 76px 1fr; }
+  .stats { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 899px) {
   h1 { font-size: 1.8rem; }

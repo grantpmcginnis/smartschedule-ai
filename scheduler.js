@@ -20,6 +20,27 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  // School settings live in school-data.js. This file reads them.
+  function readSchoolCatalog() {
+    var root = typeof globalThis !== "undefined" ? globalThis : this;
+    if (typeof require === "function") {
+      try { return require("./school-data.js"); } catch (err) { /* browser or missing file */ }
+    }
+    return root && root.SCHOOL_CATALOG ? root.SCHOOL_CATALOG : null;
+  }
+  var SCHOOL = readSchoolCatalog();
+  if (!SCHOOL || !SCHOOL.placeholderTeachers) {
+    throw new Error("school-data.js must load before the scheduler.");
+  }
+
+  function placeholderTeacher(courseId) {
+    var courses = SCHOOL.courses || [];
+    for (var i = 0; i < courses.length; i++) {
+      if (courses[i].id === courseId) return courses[i].placeholderTeacher || courses[i].sampleTeacher;
+    }
+    return "Teacher Missing";
+  }
+
   // Academic competition courses are application-only. A student can be placed
   // in one when they request it and a seat is open. They are never used as a
   // backup filler.
@@ -84,10 +105,14 @@
   };
 
   var SCHOOL_RULES_DEFAULTS = {
-    schoolName: "OGA",
-    academicYear: "",
-    periodCount: 7,
-    lunchAfterPeriodByGrade: { 6: 4, 7: 5, 8: 5 }
+    schoolName: SCHOOL.schoolRules.schoolName,
+    academicYear: SCHOOL.schoolRules.academicYear,
+    periodCount: SCHOOL.schoolRules.periodCount,
+    lunchAfterPeriodByGrade: {
+      6: SCHOOL.schoolRules.lunchAfterPeriodByGrade[6],
+      7: SCHOOL.schoolRules.lunchAfterPeriodByGrade[7],
+      8: SCHOOL.schoolRules.lunchAfterPeriodByGrade[8]
+    }
   };
 
   var configuredSchoolRules = null;
@@ -156,36 +181,25 @@
 
   // Additional core sections are staffed internally and are not school-bank
   // fields. The bank editor exposes only each class's primary teacher.
-  var ASSISTANT_TEACHERS = {
-    6: { Math: "Mr. Hale", ELA: "Mrs. Okonkwo", History: "Ms. Feldman", Science: "Mr. Iqbal", PE: "Coach Diaz" },
-    7: { Math: "Mrs. Kowalski", ELA: "Mr. Adeyemi", History: "Ms. Cho", Science: "Mrs. Vasquez", PE: "Coach Brennan" },
-    8: { Math: "Mr. Okada", ELA: "Mrs. Ibrahim", History: "Ms. Porter", Science: "Mr. Nilsson", PE: "Coach Alvarez" }
-  };
+  function namesFromCatalog(which) {
+    var core = SCHOOL.placeholderTeachers.core;
+    var names = {};
+    var grades = [6, 7, 8];
+    var subjects = ["Math", "ELA", "History", "Science", "PE"];
+    for (var g = 0; g < grades.length; g++) {
+      var grade = grades[g];
+      names[grade] = {};
+      for (var s = 0; s < subjects.length; s++) {
+        names[grade][subjects[s]] = core[grade][subjects[s]][which];
+      }
+    }
+    return names;
+  }
+
+  var ASSISTANT_TEACHERS = namesFromCatalog("assistant");
 
   function defaultTeacherNames() {
-    return {
-      6: {
-        Math: "Mrs. Waters",
-        ELA: "Ms. Kendall",
-        History: "Mrs. Patel",
-        Science: "Mr. Emerson",
-        PE: "Coach Ramirez"
-      },
-      7: {
-        Math: "Mr. Johnson",
-        ELA: "Mrs. Langford",
-        History: "Mr. Holloway",
-        Science: "Dr. Bennett",
-        PE: "Coach Whitaker"
-      },
-      8: {
-        Math: "Ms. Rivera",
-        ELA: "Mr. Carlisle",
-        History: "Mr. Brooks",
-        Science: "Mrs. Donovan",
-        PE: "Coach Morgan"
-      }
-    };
+    return namesFromCatalog("primary");
   }
 
   function defaultCoreClassBank() {
@@ -634,60 +648,60 @@
     }
 
     var exclusive = [
-      ["M/J Creative Photography 1", "Mr. Ellison", 24],
-      ["M/J Instrumental Ensemble", "Mr. Navarro", 24],
-      ["M/J Theatre 1", "Ms. Harrington", 24],
-      ["Fundamentals of Visual & Perf Arts", "Mrs. Sato", 24],
-      ["Digital Information Technology", "Mr. Carver", 24],
-      ["App Creators/Automation & Robotics", "Mrs. Lennox", 22],
-      ["Japanese 1", "Mr. Yamamoto", 20],
-      ["M/J Intro to Personal Financial Literacy", "Mr. Grayson", 24]
+      ["M/J Creative Photography 1", 24],
+      ["M/J Instrumental Ensemble", 24],
+      ["M/J Theatre 1", 24],
+      ["Fundamentals of Visual & Perf Arts", 24],
+      ["Digital Information Technology", 24],
+      ["App Creators/Automation & Robotics", 22],
+      ["Japanese 1", 20],
+      ["M/J Intro to Personal Financial Literacy", 24]
     ];
     for (var e = 0; e < exclusive.length; e++) {
       for (var period = 1; period <= getPeriodCount(); period++) {
-        add(exclusive[e][0], exclusive[e][1], period, exclusive[e][2]);
+        add(exclusive[e][0], placeholderTeacher(exclusive[e][0]), period, exclusive[e][1]);
       }
     }
 
     var listed = [
-      ["M/J 2-D Studio Art 1", "Ms. Marquez", [1, 3, 4, 6, 7], 28],
-      ["M/J 2-D Studio Art 2", "Ms. Marquez", [2, 5], 20],
-      ["M/J Chorus 1", "Mrs. Bellamy", [1, 3, 5, 6, 7], 26],
-      ["M/J Chorus 2", "Mrs. Bellamy", [2], 18],
-      ["M/J Chorus 3", "Mrs. Bellamy", [4], 16],
-      ["M/J Creative Writing 1", "Mr. Fletcher", [1, 3, 4, 6, 7], 26],
-      ["M/J Creative Writing 2", "Mr. Fletcher", [2], 18],
-      ["M/J Creative Writing 3", "Mr. Fletcher", [5], 16],
-      ["Info & Comm Tech 1", "Ms. Nguyen", [1, 2, 4, 5, 7], 24],
-      ["Info & Comm Tech 2", "Ms. Nguyen", [3, 6], 18],
-      ["French 1", "Madame Laurent", [1, 3, 4, 5, 7], 24],
-      ["French 2", "Madame Laurent", [2, 6], 18],
-      ["Spanish 1", "Señora Cruz", [1, 2, 4, 5, 6], 28],
-      ["Spanish 2", "Señora Cruz", [3, 7], 20],
-      ["Advanced Academics, Future Business Leaders of America 1", "Ms. Caldwell", [1, 2, 4, 6, 7], 24],
-      ["Advanced Academics, Future Business Leaders of America 2", "Ms. Caldwell", [3], 16],
-      ["Advanced Academics, Future Business Leaders of America 3", "Ms. Caldwell", [5], 14],
-      ["Odyssey of the Mind 1", "Ms. Aldridge", [1, 5], 16],
-      ["Odyssey of the Mind 2", "Ms. Aldridge", [3], 12],
-      ["Odyssey of the Mind 3", "Ms. Aldridge", [7], 12],
-      ["FIRST Lego League Robotics 1", "Mr. Tanaka", [2, 6], 16],
-      ["FIRST Lego League Robotics 2", "Mr. Tanaka", [4], 12],
-      ["FIRST Lego League Robotics 3", "Mr. Tanaka", [7], 12],
-      ["Science Olympiad 1", "Mrs. Whitfield", [1, 4], 16],
-      ["Science Olympiad 2", "Mrs. Whitfield", [6], 12],
-      ["Science Olympiad 3", "Mrs. Whitfield", [3], 12],
-      ["Chess 1", "Mr. Stein", [2, 5], 16],
-      ["Chess 2", "Mr. Stein", [7], 12],
-      ["Chess 3", "Mr. Stein", [4], 12],
-      ["Quiz Bowl 1", "Dr. Mercer", [3, 6], 16],
-      ["Quiz Bowl 2", "Dr. Mercer", [1], 12],
-      ["Quiz Bowl 3", "Dr. Mercer", [5], 12],
-      ["M/J Speech-Debate 1", "Mrs. Sinclair", [4, 7], 16],
-      ["M/J Speech-Debate 2", "Mrs. Sinclair", [2], 12],
-      ["M/J Speech-Debate 3", "Mrs. Sinclair", [6], 12]
+      ["M/J 2-D Studio Art 1", [1, 3, 4, 6, 7], 28],
+      ["M/J 2-D Studio Art 2", [2, 5], 20],
+      ["M/J Chorus 1", [1, 3, 5, 6, 7], 26],
+      ["M/J Chorus 2", [2], 18],
+      ["M/J Chorus 3", [4], 16],
+      ["M/J Creative Writing 1", [1, 3, 4, 6, 7], 26],
+      ["M/J Creative Writing 2", [2], 18],
+      ["M/J Creative Writing 3", [5], 16],
+      ["Info & Comm Tech 1", [1, 2, 4, 5, 7], 24],
+      ["Info & Comm Tech 2", [3, 6], 18],
+      ["French 1", [1, 3, 4, 5, 7], 24],
+      ["French 2", [2, 6], 18],
+      ["Spanish 1", [1, 2, 4, 5, 6], 28],
+      ["Spanish 2", [3, 7], 20],
+      ["Advanced Academics, Future Business Leaders of America 1", [1, 2, 4, 6, 7], 24],
+      ["Advanced Academics, Future Business Leaders of America 2", [3], 16],
+      ["Advanced Academics, Future Business Leaders of America 3", [5], 14],
+      ["Odyssey of the Mind 1", [1, 5], 16],
+      ["Odyssey of the Mind 2", [3], 12],
+      ["Odyssey of the Mind 3", [7], 12],
+      ["FIRST Lego League Robotics 1", [2, 6], 16],
+      ["FIRST Lego League Robotics 2", [4], 12],
+      ["FIRST Lego League Robotics 3", [7], 12],
+      ["Science Olympiad 1", [1, 4], 16],
+      ["Science Olympiad 2", [6], 12],
+      ["Science Olympiad 3", [3], 12],
+      ["Chess 1", [2, 5], 16],
+      ["Chess 2", [7], 12],
+      ["Chess 3", [4], 12],
+      ["Quiz Bowl 1", [3, 6], 16],
+      ["Quiz Bowl 2", [1], 12],
+      ["Quiz Bowl 3", [5], 12],
+      ["M/J Speech-Debate 1", [4, 7], 16],
+      ["M/J Speech-Debate 2", [2], 12],
+      ["M/J Speech-Debate 3", [6], 12]
     ];
     for (var n = 0; n < listed.length; n++) {
-      addPeriods(listed[n][0], listed[n][1], listed[n][2], listed[n][3]);
+      addPeriods(listed[n][0], placeholderTeacher(listed[n][0]), listed[n][1], listed[n][2]);
     }
     return plans;
   }
@@ -1254,14 +1268,14 @@
 
   function createDemoStudents() {
     var names = [
-      "Ava Brooks",
-      "Liam Carter",
-      "Sophia Lane",
-      "Noah Bennett",
-      "Mia Collins",
-      "Ethan Parker",
-      "Olivia Stone",
-      "Lucas Reed"
+      "Demo Student 1",
+      "Demo Student 2",
+      "Demo Student 3",
+      "Demo Student 4",
+      "Demo Student 5",
+      "Demo Student 6",
+      "Demo Student 7",
+      "Demo Student 8"
     ];
     var students = [];
     var requestCourses = getRequestCourses();

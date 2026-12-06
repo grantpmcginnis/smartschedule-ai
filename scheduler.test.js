@@ -227,26 +227,26 @@ test("master schedule is deterministic and uses the typed teacher name", () => {
   assert.deepEqual(first.sections, second.sections);
 
   const names = ss.defaultTeacherNames();
-  names[6].Math = "Dr. Grant";
+  names[6].Math = "Teacher Typed";
   const custom = ss.buildMasterSchedule(names);
   const teachers = new Set(custom.sections["6 Math"].map(section => section.teacher));
-  assert.ok(teachers.has("Dr. Grant"));
+  assert.ok(teachers.has("Teacher Typed"));
   assert.ok(teachers.has(ss.assistantTeachers[6].Math));
   assert.equal(custom.warnings.length, 0);
 });
 
 test("the same teacher name cannot be booked twice even if it is typed into two boxes", () => {
   const names = ss.defaultTeacherNames();
-  names[6].Math = "Mr. Ellison";
-  names[7].Math = "Mr. Ellison";
+  names[6].Math = "Teacher Same";
+  names[7].Math = "Teacher Same";
   const built = ss.buildMasterSchedule(names);
   assertTeacherPeriodsUnique(built.sections, "Colliding names");
-  const ellisonPeriods = new Set();
+  const sharedPeriods = new Set();
   for (const list of Object.values(built.sections)) {
     for (const section of list) {
-      if (section.teacher !== "Mr. Ellison") continue;
-      assert.ok(!ellisonPeriods.has(section.period));
-      ellisonPeriods.add(section.period);
+      if (section.teacher !== "Teacher Same") continue;
+      assert.ok(!sharedPeriods.has(section.period));
+      sharedPeriods.add(section.period);
     }
   }
 });
@@ -362,13 +362,13 @@ test("a student who cannot be placed does not crash the result card, and the nam
 
 test("teacher names typed by the user are escaped before they reach the page", () => {
   const names = ss.defaultTeacherNames();
-  names[6].Math = "Ms. <Math>";
+  names[6].Math = "Teacher <Math>";
   const output = ss.generateSchedules([
     { name: "Ann", grade: 6, peWaiver: false, rankings: ["Spanish 1"] }
   ], names);
   const html = ss.createScheduleHtml(output.results[0]);
-  assert.ok(html.includes("Ms. &lt;Math&gt;"));
-  assert.equal(html.includes("Ms. <Math>"), false);
+  assert.ok(html.includes("Teacher &lt;Math&gt;"));
+  assert.equal(html.includes("Teacher <Math>"), false);
 });
 
 test("CSV import reports bad rows and does not guess a course", () => {
@@ -465,8 +465,8 @@ test("the paste box accepts everyday wording and asks when a name is ambiguous",
   assert.equal(span.students[0].peWaiver, true);
   assert.deepEqual(span.students[0].rankings, ["Spanish 1"]);
 
-  const roman = only("Ava Brooks 8th grade span I");
-  assert.equal(roman.students[0].name, "Ava Brooks");
+  const roman = only("Demo Student 8th grade span I");
+  assert.equal(roman.students[0].name, "Demo Student");
   assert.equal(roman.students[0].grade, 8);
   assert.equal(roman.students[0].peWaiver, false);
   assert.deepEqual(roman.students[0].rankings, ["Spanish 1"]);
@@ -507,7 +507,7 @@ test("the paste box accepts everyday wording and asks when a name is ambiguous",
     [8, true, "Japanese 1"]
   ]);
 
-  const free = only("Ava Brooks 7th no span one art 1");
+  const free = only("Demo Student 7th no span one art 1");
   assert.deepEqual(free.students[0].rankings, ["Spanish 1", "M/J 2-D Studio Art 1"]);
 
   const ambiguous = ss.parseStudentCsv("Ava,6,no,spanih");
@@ -689,7 +689,7 @@ test("demo students are stable and fully scheduled", () => {
   assert.equal(first.results.length, 10);
   assertRunIsTrustworthy(first.results, first.sections);
   assert.deepEqual(project(first.results), project(second.results));
-  const mia = first.results.find(result => result.student.name === "Mia Collins");
+  const mia = first.results.find(result => result.student.name === "Demo Student 5");
   assert.equal(mia.student.peWaiver, true);
   assert.ok(!periodCourses(mia).some(course => course && / PE$/.test(course)));
 });
@@ -864,7 +864,7 @@ test("class banks drive section configuration and Master List enrollment", () =>
     const custom = ss.setCustomCourses(originalCustom.concat([{
       id: "custom-test",
       name: "Robotics Lab",
-      teacher: "Ms. Example",
+      teacher: "Teacher Example",
       periods: [7],
       grades: [8],
       capacity: 12,
@@ -1008,7 +1008,7 @@ test("class-bank restore accepts a complete setup and rolls back conflicting cus
       customCourses: [{
         id: "custom-conflict",
         name: "French 1",
-        teacher: "Ms. Example",
+        teacher: "Teacher Example",
         periods: [1],
         grades: [6],
         capacity: 12,
@@ -1173,7 +1173,7 @@ test("school period count changes schedule length and supports configured eighth
     assert.equal(ss.setSchoolRules(eightPeriodRules).ok, true);
     const customCourses = (original.customCourses || []).concat([{
       name: "Period Eight Lab",
-      teacher: "Ms. Period",
+      teacher: "Teacher Period",
       periods: [8],
       grades: [6],
       capacity: 24

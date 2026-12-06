@@ -24,8 +24,8 @@ test("sample core teachers match the scheduler placeholders", () => {
   const defaults = ss.defaultTeacherNames();
   for (const grade of [6, 7, 8]) {
     for (const subject of ["Math", "ELA", "History", "Science", "PE"]) {
-      assert.equal(catalog.sampleTeachers.grades[grade][subject].primary, defaults[grade][subject]);
-      assert.equal(catalog.sampleTeachers.grades[grade][subject].assistant, ss.assistantTeachers[grade][subject]);
+      assert.equal(catalog.placeholderTeachers.core[grade][subject].primary, defaults[grade][subject]);
+      assert.equal(catalog.placeholderTeachers.core[grade][subject].assistant, ss.assistantTeachers[grade][subject]);
     }
   }
   assert.deepEqual(ui.emptyTeacherNames(), defaults);
@@ -35,7 +35,7 @@ test("each elective sample teacher is the teacher the scheduler actually assigns
   const built = ss.buildMasterSchedule(ss.defaultTeacherNames());
   for (const course of catalog.courses) {
     const teachers = new Set((built.sections[course.id] || []).map(section => section.teacher));
-    assert.equal(teachers.has(course.sampleTeacher), true, course.id + " / " + course.sampleTeacher);
+    assert.equal(teachers.has(course.placeholderTeacher), true, course.id + " / " + course.placeholderTeacher);
   }
 });
 
@@ -44,7 +44,11 @@ test("only the four public 2025-26 languages are marked confirmed", () => {
     .filter(course => course.publicStatus === "confirmed-language")
     .map(course => course.displayName)
     .sort();
-  assert.deepEqual(confirmed, ["French I", "French II", "Japanese I", "Spanish I"]);
+  assert.deepEqual(confirmed, ["French I", "French II", "Spanish I"]);
+  const japanese = catalog.courses.find(course => course.id === "Japanese 1");
+  assert.equal(japanese.offeredThisYear, false);
+  assert.equal(ui.groupedCourses("", "Languages").some(group => group.courses.some(course => course.id === "Japanese 1")), false);
+  assert.equal(catalog.requireGiftedElective, false);
   const spanish2 = catalog.courses.find(course => course.id === "Spanish 2");
   assert.equal(spanish2.publicStatus, "not-on-language-list");
   assert.equal(spanish2.displayName, "Spanish 2");
@@ -111,8 +115,8 @@ test("a schedule is explained in plain language", () => {
   const summary = ui.summarizeResult(result);
   assert.equal(summary.name, "Test Kid");
   assert.equal(summary.status, "Ready");
-  assert.match(ui.labelTeacher("Mrs. Langford"), /^Sample teacher:/);
-  assert.equal(ui.labelTeacher("A Real Teacher"), "Teacher: A Real Teacher");
+  assert.match(ui.labelTeacher("Teacher 7 ELA A"), /^Placeholder teacher:/);
+  assert.equal(ui.labelTeacher("Typed Name"), "Teacher: Typed Name");
   assert.equal(ui.plainNote("Missing required class: 7 Math."), "Missing 7th grade math.");
   assert.equal(ui.electiveSlots(false), 2);
   assert.equal(ui.electiveSlots(true), 3);
