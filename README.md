@@ -26,7 +26,7 @@ You need Node.js. You do not need to install packages.
 Open `index.html` in a browser.
 
 1. **Add a Student** is the normal way. Type a name, choose a grade, and pick up to five electives. The elective boxes filter the real course list as you type, so you pick a name instead of spelling it. Added students show in a list. Edit or Remove changes that list. **Make schedules for these students** builds the schedules.
-2. **Paste a List** is for many students at once. You can type in normal words. `Ava Brooks 7th no span one art 1` is enough. Commas, tabs, and extra spaces are fine, and a header row is optional.
+2. **Paste a List** is for many students at once. You can type in normal words. `Demo Student 7th no span one art 1` is enough. Commas, tabs, and extra spaces are fine, and a header row is optional.
 3. **Generate 10 Student Schedules** builds the same ten demo students every time.
 4. **Save Manual Schedule Override** edits one student after a schedule exists.
 
