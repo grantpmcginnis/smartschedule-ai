@@ -2,12 +2,17 @@
 
 SmartSchedule is a small demo that builds fictional middle school schedules for Orlando Gifted Academy. It is one web page plus a scheduler file. All student names in the demo are made up. Schedules stay in the browser. There is no server and no real student data.
 
-The word "AI" is only the project name. The scheduler is a list of rules. It does not use machine learning, and it does not train on anything.
+The word "AI" is only the project name. The scheduler is a list of rules in a school file. It does not train on student records.
 
 ## Files
 
 - `index.html` — the page. It has the forms, the course list, and the buttons. It does not decide who gets which seat.
-- `scheduler.js` — the scheduling rules. The page loads this file. The tests load it too, with Node.
+- `schools/oga.js` — Orlando Gifted Academy. Periods, lunch, caps, courses, and placement rules live here. This is the school the page loads.
+- `schools/template.js` — a blank school file. Copy it for another school. Comments in that file explain every field.
+- `school-validate.js` — checks a school file and names what to fix.
+- `school-data.js` — loads `schools/oga.js` so older script tags keep working.
+- `scheduler.js` — the scheduling rules. It reads the school file it is given. The page loads this file. The tests load it too, with Node.
+- `draft-provider.js` — an optional draft helper. The copy in this repo is a stub for tests. It is off on the student page.
 - `scheduler.test.js` — checks the rules with fake students.
 - `README.md` — this file.
 
@@ -56,7 +61,23 @@ If a required class or a period still cannot be filled, that student is marked *
 - A teacher never teaches two sections in the same period.
 - Level 2, level 3, and competition courses are placed only when the student asked for that exact course.
 
-Class sizes are set at the top of `scheduler.js` in `SCHEDULE_DEFAULTS`. With the default sizes, each core subject has two teachers and one section every period (30 seats each, 420 seats per grade). PE is 40 seats per section (560 seats per grade). The name you type on the page is the first teacher. The second teacher is a fictional partner listed in `assistantTeachers`, so two sections of the same subject can meet at the same time.
+Class sizes for Orlando Gifted Academy are in `schools/oga.js` under `caps` and `coreSubjects`. Each core subject has two teachers and one section every period (30 seats each, 420 seats per grade). PE is 40 seats per section (560 seats per grade). The name you type on the page is the first teacher. The second teacher is a fictional partner listed in `assistantTeachers`, so two sections of the same subject can meet at the same time.
+
+Elective seat counts are on `electiveSections` in the same file, because those classes are smaller than core classes. A student may rank `electiveAssignment.maxRankedPicks` electives (5 at this school). `requireGiftedElective` is false until the school says every student must take a gifted elective.
+
+## Another school
+
+Copy `schools/template.js`, fill in the periods, lunch, rooms (or leave rooms empty), caps, core subjects, section counts, electives, and the PE waiver rule, and pass that object to `scheduleSchool`. The same rule list builds the schedule. It does not keep using Orlando Gifted Academy's numbers once you hand it a different file.
+
+`validateSchool` runs when a school file loads. A broken file is rejected with a plain-English note that names the field, such as "periods must be a list of 1 to 10 periods; got 0".
+
+## Optional draft helper
+
+`draftSchedule(schoolData, requests)` can suggest placements. The rule list checks every suggestion. If a suggestion breaks a rule, it is thrown out and the rule list fills that schedule instead. The finished schedule cannot contain a conflict.
+
+The helper shipped here is a deterministic stub used by tests. It is off unless a test turns it on. The student page does not call it. It does not use the network and it has no API key.
+
+A real draft helper would have to run on a server the school controls. It must never receive real student names or records. Do not put that helper in this browser page.
 
 Elective sections are smaller, about 12 to 28 seats. Competition courses are the smaller ones.
 
@@ -98,7 +119,9 @@ If a student still cannot be fully scheduled, or a save would break a rule, the 
 <h1>DYLAN STUFF</h1>
 Keep the public preview separate from the school program. Use the Replit preview for demonstrations with fake data. Give each school an installable or portable copy that runs on its own computer; don’t use a public URL for real student files.
 
-Keep school setup separate from student records. Save courses, sections, teachers, periods, and rules in a school configuration file. Import student data only when scheduling, and keep the generated schedule as a local file. If student history isn’t needed, don’t retain the roster after the session.
+Keep school setup separate from student records. Save courses, sections, teachers, periods, and rules in a school file such as `schools/oga.js`. Copy `schools/template.js` for the next school. Import student data only when scheduling, and keep the generated schedule as a local file. If student history isn’t needed, don’t retain the roster after the session.
+
+The optional draft helper is not part of the student page. A real one would have to run on a server the school controls, and it must never receive real student names or records. The rule list still checks every suggestion. The stub in this repo does not use the network.
 
 Make saved setup recoverable. A named configuration file with backup and restore is safer than relying only on browser storage, which can be cleared. A local database such as SQLite is another option if the school needs schedule history; it doesn’t have to be cloud-hosted.
 
